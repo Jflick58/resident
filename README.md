@@ -8,6 +8,8 @@
 
 Small models, run on the device, inside a harness built to get real work out of them.
 
+**[Download on the App Store](https://apps.apple.com/app/resident-fully-local-ai-agent/id6837012938)** · [getresident.app](https://getresident.app/)
+
 ![Platform](https://img.shields.io/badge/platform-iOS-blue?style=for-the-badge)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI-orange?style=for-the-badge&logo=swift&logoColor=white)
 ![Runs on](https://img.shields.io/badge/runs%20on-MLX-black?style=for-the-badge)
@@ -34,6 +36,8 @@ I build AI assistants for a living, so I built the app I wanted, with everything
 The goal is simple. Whatever the best model is that fits on an iPhone, the app and the harness should never be what holds it back. I think this is the best way to do useful work with a local model on an iPhone today, and I want to keep pushing how far these small models can go.
 
 ## ⚡️ Quick start
+
+Resident is [on the App Store](https://apps.apple.com/app/resident-fully-local-ai-agent/id6837012938). To build it yourself:
 
 You need a Mac with Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen), and an iPhone. On-device models need a real phone: MLX does not run in the iOS simulator.
 
@@ -154,7 +158,6 @@ xcodebuild -scheme harness-spike -destination 'platform=macOS,arch=arm64' \
 
 Resident is young, and it is honest about its limits.
 
-- **Not on the App Store yet.** For now you build it yourself.
 - **Built and tuned on an iPhone Duo.** Other recent iPhones should work with the smaller models; the fit check will tell you.
 - **Background runs are slower.** iOS gives an app off screen much less GPU time, and Shortcuts stops waiting for one action after a few minutes. *Wait for Resident* exists to carry a long job across that limit.
 - **Gmail and Google Calendar are waiting on Google.** Its hosted servers only answer accounts in a developer preview. Calendars from a Google account added in iOS Settings already work through the on-device Calendar tools.

@@ -133,9 +133,6 @@ p { margin: 0.7em 0 0; text-wrap: pretty; }
 .quiet { color: var(--muted); }
 .quiet:hover { color: var(--text); }
 
-/* Where the app stands, said quietly under the buttons. */
-.note { margin-top: 18px; font-size: 0.95rem; color: var(--muted); }
-
 /* A phone drawn around each screenshot: the body, its edge, the side buttons
    and the Dynamic Island. Every size is a share of the phone's width, so the
    drawing keeps its proportions at any size. */
