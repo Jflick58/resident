@@ -40,6 +40,5 @@ one (the script says how) and run the script again. The status bar is set to
 What the page says the app does is what it did when the page was written.
 Before publishing, check it against the app. Every number on the page is one
 `spike-results/` or the app backs, and the page says where each was measured.
-When the app is on the App Store, replace the two "Coming soon to the App
-Store" lines (under the first buttons and at the foot) with the link, and make
-it the first button.
+The App Store link is `app_store` in `_config.yml`. It is the first button at
+the top of the page and at the foot.

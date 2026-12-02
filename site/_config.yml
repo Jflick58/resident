@@ -5,6 +5,8 @@ description: >-
   harness: files, code, pull requests, MCP servers and skills, with no data
   center behind it.
 url: ""
+# The app on the App Store, with no country in the address: Apple sends each visitor to their own.
+app_store: https://apps.apple.com/app/resident-fully-local-ai-agent/id6837012938
 baseurl: ""
 markdown: kramdown
 exclude:
