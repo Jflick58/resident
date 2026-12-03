@@ -292,7 +292,7 @@ extension Array where Element == AgentEvent {
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let date = Date(timeIntervalSince1970: 1_794_614_400)  // 2026-11-14
         let prompt = PromptBuilder.systemPrompt(
-            preset: .chat, memory: "- Lives in Lisbon", date: date, calendar: calendar)
+            preset: .assistant, memory: "- Lives in Lisbon", date: date, calendar: calendar)
         #expect(prompt.contains("14 November 2026"))
         #expect(prompt.contains("Lives in Lisbon"))
     }
@@ -321,10 +321,10 @@ extension Array where Element == AgentEvent {
         let empty = PromptBuilder.systemPrompt(preset: preset, memory: "")
         #expect(empty.contains("Keeping it up is your job") && empty.contains("Nothing yet."))
         #expect(PromptBuilder.systemPrompt(preset: preset, memory: "- Vegetarian").hasSuffix("What you know about the user:\n- Vegetarian"))
-        // Memory switched off: nothing about keeping it, but what is saved is still shown.
+        // Memory switched off in the agent: nothing about keeping it, and nothing that is saved.
         preset.tools = [.webSearch]
         let off = PromptBuilder.systemPrompt(preset: preset, memory: "- Vegetarian")
-        #expect(!off.contains("your job") && off.hasSuffix("What you know about the user:\n- Vegetarian"))
+        #expect(!off.contains("your job") && !off.contains("Vegetarian") && !off.contains("know about the user"))
     }
 }
 

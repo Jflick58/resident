@@ -598,9 +598,7 @@ if let chatTurns {
             contextBudgetTokens: asTheApp ? chatContext - chatOptions.maxOutputTokens : 12000)
         agent.loadedToolNames = loaded
         agent.groups = chatGroups
-        var plainPreset = HarnessPreset.assistant
-        plainPreset.tools = []
-        agent.plainInstructions = PromptBuilder.systemPrompt(preset: plainPreset, memory: "", canRemember: false)
+        agent.plainInstructions = PromptBuilder.plainPrompt(preset: .assistant, memory: "")
         print("--- \(turn)")
         // As the app does: the model is at work from the start of a turn to its end.
         MLXEngine.workBegan()
@@ -783,9 +781,7 @@ var agent = Agent(
 agent.declaredToolNames = declared
 agent.groups = groups
 // As the app does: the prompt with nothing about tools, for a provider that answers some requests without any.
-var plainPreset = preset
-plainPreset.tools = []
-agent.plainInstructions = PromptBuilder.systemPrompt(preset: plainPreset, memory: "", canRemember: false)
+agent.plainInstructions = PromptBuilder.plainPrompt(preset: preset, memory: "")
 // HARNESS_PREAMBLE: a sentence added to the prompt, to try wordings that ask the model to say what it is about to do.
 if let extra = ProcessInfo.processInfo.environment["HARNESS_PREAMBLE"] { systemText += "\n\n" + extra }
 let system = Message.system(systemText)

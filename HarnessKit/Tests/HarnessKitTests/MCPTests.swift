@@ -513,6 +513,38 @@ private final class Saved: @unchecked Sendable {
 }
 
 @Suite struct MemoryControlTests {
+    // An agent with Memory turned off is given nothing that is saved, in either form of its prompt.
+    @Test func anAgentWithMemoryOffIsGivenNoSavedFacts() {
+        let facts = "- Lives in Lisbon\n- Is allergic to peanuts"
+        var off = HarnessPreset.assistant
+        off.tools.removeAll { $0 == .saveMemory }
+        for preset in [off, .coder, .chat] {
+            for prompt in [
+                PromptBuilder.systemPrompt(preset: preset, memory: facts),
+                // Even told it may remember: the agent's switch is what counts.
+                PromptBuilder.systemPrompt(preset: preset, memory: facts, canRemember: true),
+                PromptBuilder.plainPrompt(preset: preset, memory: facts),
+            ] {
+                #expect(!prompt.contains("Lisbon") && !prompt.contains("peanuts"))
+                #expect(!prompt.contains("What you know about the user") && !prompt.contains("You have a memory"))
+            }
+        }
+    }
+
+    @Test func anAgentWithMemoryOnIsGivenThem() {
+        let facts = "- Lives in Lisbon"
+        let full = PromptBuilder.systemPrompt(preset: .assistant, memory: facts)
+        #expect(full.contains("You have a memory") && full.contains("Lives in Lisbon"))
+        // A model that cannot call tools still reads them, and is not told to keep them up.
+        let reading = PromptBuilder.systemPrompt(preset: .assistant, memory: facts, canRemember: false)
+        #expect(reading.contains("What you know about the user:\n- Lives in Lisbon") && !reading.contains("You have a memory"))
+        // The prompt with nothing about tools keeps what the agent knows and drops the rest.
+        let plain = PromptBuilder.plainPrompt(preset: .assistant, memory: facts)
+        #expect(plain.contains("Lives in Lisbon") && !plain.contains("You have a memory") && !plain.contains("skill"))
+        // Memory switched off in the app arrives here as no facts at all.
+        #expect(!PromptBuilder.systemPrompt(preset: .assistant, memory: "", canRemember: false).contains("know about the user"))
+    }
+
     private func store() -> MemoryStore {
         MemoryStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("memory-\(UUID().uuidString).md"))
     }

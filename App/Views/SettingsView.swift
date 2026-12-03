@@ -351,7 +351,7 @@ struct MemoryView: View {
                 Toggle("Remember Across Chats", isOn: $app.memoryEnabled)
             } footer: {
                 Text(app.memoryEnabled
-                    ? "These facts are given to the assistant at the start of every chat. It adds to them in agents where Memory is turned on, and you can ask it to forget something."
+                    ? "Agents with Memory turned on are given these facts at the start of every chat and add to them. You can ask one to forget something."
                     : "Memory is off. Nothing here is used in chats and nothing new is saved. Your saved facts are kept.")
             }
 
