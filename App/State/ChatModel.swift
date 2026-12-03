@@ -241,10 +241,8 @@ final class ChatModel {
                     contextBudgetTokens: max(2048, model.contextTokens - preset.maxOutputTokens))
                 agent.groups = groups
                 // For a model that answers some requests without tools: the same prompt with nothing about them.
-                var plain = preset
-                plain.tools = []
-                agent.plainInstructions = PromptBuilder.systemPrompt(
-                    preset: plain, memory: app.memoryText, canRemember: false, earlier: conversation.activeSummary)
+                agent.plainInstructions = PromptBuilder.plainPrompt(
+                    preset: preset, memory: app.memoryText, earlier: conversation.activeSummary)
                 agent.loadedToolNames = conversation.loadedTools ?? []
 
                 for try await event in agent.run(messages: [system] + transcript) {

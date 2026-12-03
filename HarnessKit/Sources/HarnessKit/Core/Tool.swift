@@ -51,7 +51,7 @@ public enum BuiltInTool: String, Codable, CaseIterable, Sendable, Identifiable {
         case .webSearch: return "Searches DuckDuckGo from this device. Only the query leaves it."
         case .fetchPage: return "Opens a page and reads the relevant parts."
         case .runJavaScript: return "Runs JavaScript in a sandbox for maths and data work."
-        case .saveMemory: return "Remembers facts you share across chats."
+        case .saveMemory: return "Knows your saved facts and remembers new ones."
         case .skills: return "Loads your instructions for a task when it comes up."
         }
     }

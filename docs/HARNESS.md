@@ -151,7 +151,10 @@ being built, and the two packages keep that name (`HarnessKit`, `HarnessMLX`).
   text found in the photo instead.
 - **Memory controls** (`MemoryView`): a switch that turns memory off entirely,
   tap to edit a fact, swipe to remove, Forget Everything. The model can
-  correct or remove a fact through `save_memory`'s `forget` argument.
+  correct or remove a fact through `save_memory`'s `forget` argument. Each
+  agent has its own Memory switch too: with it off, the agent is given none
+  of the saved facts and saves none (`PromptBuilder` decides, so no request
+  can miss it).
 - **Dictation** (`Dictation.swift`): the mic button in the message field
   writes what you say into it. The app runs its own speech model, Parakeet
   (the 220 MB "redux" build, through the FluidAudio package), downloaded on

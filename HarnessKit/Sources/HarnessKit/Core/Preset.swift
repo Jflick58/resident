@@ -148,7 +148,9 @@ public enum PromptBuilder {
     /// tool's own description says when to use it, so the prompt does not push
     /// the model towards one tool over another. Memory is the exception in kind,
     /// not in letter: it is something the agent has, like the date, and a model
-    /// only keeps it up if told that doing so is its job. The date is day-granular so the prompt prefix stays stable within a day and the
+    /// only keeps it up if told that doing so is its job. It goes only to an agent
+    /// with Memory turned on: one with it off is given none of what is saved, whatever
+    /// is passed in here. The date is day-granular so the prompt prefix stays stable within a day and the
     /// model's cache of it can be reused.
     /// What the app is, so a model asked what it is or where it comes from can say.
     /// Every agent gets it, the user's own included: a model left to guess names
@@ -175,8 +177,10 @@ public enum PromptBuilder {
         formatter.dateFormat = "EEEE, d MMMM yyyy"
         parts.append("Today is \(formatter.string(from: date)).")
 
-        let trimmedMemory = memory.trimmingCharacters(in: .whitespacesAndNewlines)
-        if canRemember ?? preset.tools.contains(.saveMemory) {
+        // The agent's own switch decides, here and not in each caller, so no request can miss it.
+        let usesMemory = preset.tools.contains(.saveMemory)
+        let trimmedMemory = usesMemory ? memory.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        if usesMemory, canRemember ?? true {
             parts.append(
                 """
                 You have a memory: a short list of lasting facts about the user that is given to you in every chat. \
@@ -195,5 +199,16 @@ public enum PromptBuilder {
             parts.append("Earlier in this conversation, in summary (written to the user, so \"you\" there means the user):\n\(earlier)")
         }
         return parts.joined(separator: "\n\n")
+    }
+
+    /// The same prompt with nothing about tools, for a model that answers some requests
+    /// without them. What the agent knows about the user is not a tool: it stays, if the
+    /// agent has Memory on, and is left out if not.
+    public static func plainPrompt(
+        preset: HarnessPreset, memory: String, date: Date = Date(), calendar: Calendar = .current, earlier: String? = nil
+    ) -> String {
+        var plain = preset
+        plain.tools.removeAll { $0 != .saveMemory }
+        return systemPrompt(preset: plain, memory: memory, date: date, calendar: calendar, canRemember: false, earlier: earlier)
     }
 }

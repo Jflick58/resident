@@ -40,7 +40,7 @@ final class AppModel {
     var memoryEnabled: Bool = UserDefaults.standard.object(forKey: "memoryEnabled") as? Bool ?? true {
         didSet { UserDefaults.standard.set(memoryEnabled, forKey: "memoryEnabled") }
     }
-    /// What goes into the prompt as memory.
+    /// What is offered to the prompt as memory. The prompt takes it only for an agent with Memory on.
     var memoryText: String { memoryEnabled ? memory.text : "" }
     var library: Library
     var downloads: [String: DownloadState] = [:]
