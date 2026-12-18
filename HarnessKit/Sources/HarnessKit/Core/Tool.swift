@@ -33,6 +33,7 @@ public enum BuiltInTool: String, Codable, CaseIterable, Sendable, Identifiable {
     case runJavaScript = "run_javascript"
     case saveMemory = "save_memory"
     case skills = "use_skill"
+    case visual = "show_visual"
 
     public var id: String { rawValue }
 
@@ -43,6 +44,7 @@ public enum BuiltInTool: String, Codable, CaseIterable, Sendable, Identifiable {
         case .runJavaScript: return "Run Code"
         case .saveMemory: return "Memory"
         case .skills: return "Skills"
+        case .visual: return "Visuals"
         }
     }
 
@@ -53,6 +55,7 @@ public enum BuiltInTool: String, Codable, CaseIterable, Sendable, Identifiable {
         case .runJavaScript: return "Runs JavaScript in a sandbox for maths and data work."
         case .saveMemory: return "Knows your saved facts and remembers new ones."
         case .skills: return "Loads your instructions for a task when it comes up."
+        case .visual: return "Draws charts, diagrams and plans as images in the chat."
         }
     }
 
@@ -63,6 +66,7 @@ public enum BuiltInTool: String, Codable, CaseIterable, Sendable, Identifiable {
         case .runJavaScript: return "chevron.left.forwardslash.chevron.right"
         case .saveMemory: return "brain"
         case .skills: return "book.closed"
+        case .visual: return "chart.bar.xaxis"
         }
     }
 
@@ -70,7 +74,7 @@ public enum BuiltInTool: String, Codable, CaseIterable, Sendable, Identifiable {
     public var usesNetwork: Bool {
         switch self {
         case .webSearch, .fetchPage: return true
-        case .runJavaScript, .saveMemory, .skills: return false
+        case .runJavaScript, .saveMemory, .skills, .visual: return false
         }
     }
 }

@@ -202,6 +202,10 @@ struct AssistantMessageView: View {
             }
             ForEach(message.toolCalls) { call in
                 ToolCallView(call: call, result: chat.result(for: call), isRunning: chat.runningCalls.contains(call.id))
+                // A drawn visual is shown as the picture, not as a line about it.
+                if !chat.runningCalls.contains(call.id), let artifact = VisualRendering.artifact(from: call) {
+                    VisualCardView(artifact: artifact)
+                }
             }
             actions
         }
@@ -335,6 +339,10 @@ struct ToolCallView: View {
         case .skills:
             let name = arguments["name"]?.stringValue ?? "a skill"
             return isRunning ? "Loading the \(name) skill" : "Used the \(name) skill"
+        case .visual:
+            let name = arguments["title"]?.stringValue ?? ""
+            let what = name.isEmpty ? "a visual" : "“\(name)”"
+            return isRunning ? "Drawing \(what)" : "Drew \(what)"
         case nil:
             if call.name == ToolCall.unreadableName { return "Tried to use a tool" }
             if call.name == ToolGroup.openerName {
@@ -360,6 +368,7 @@ struct ToolCallView: View {
         case .saveMemory: return call.arguments["fact"]?.stringValue ?? call.arguments["forget"]?.stringValue ?? ""
         case .fetchPage: return call.arguments["url"]?.stringValue ?? ""
         case .webSearch, .skills: return ""
+        case .visual: return ""
         case nil: return call.name == ToolGroup.openerName ? call.arguments["need"]?.stringValue ?? "" : call.arguments.jsonString
         }
     }

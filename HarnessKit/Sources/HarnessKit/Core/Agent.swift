@@ -129,7 +129,7 @@ public struct Agent: Sendable {
             try Task.checkCancellation()
             let outOfTime = step > 1 && deadline.map { Date() >= $0 } ?? false
             let isLastStep = step >= stepLimit || outOfTime || answerWithoutTools
-            var stepMessages = ContextBudget.fit(transcript, budgetTokens: contextBudgetTokens)
+            var stepMessages = ContextBudget.fit(Self.wireTranscript(transcript), budgetTokens: contextBudgetTokens)
             if let usageNotes, stepMessages.first?.role == .system { stepMessages[0].text += "\n\n" + usageNotes }
             // Stopped by the count of steps while it was still at work, and not by the clock.
             let cutShort = isLastStep && !outOfTime && stepMessages.last?.role == .tool
@@ -356,6 +356,36 @@ public struct Agent: Sendable {
     static func clip(_ text: String, to limit: Int) -> String {
         guard text.count > limit else { return text }
         return String(text.prefix(limit)) + "\n[Result cut off at \(limit) characters.]"
+    }
+
+    /// The copy of the transcript the provider reads. A `show_visual` call's
+    /// `content` is markup for the user's screen, tens of thousands of characters
+    /// the model wrote itself and has no use for again. Sending it back on every
+    /// request of the turn makes a small model reread a wall of markup instead of
+    /// the conversation, and one visual can outweigh the whole context budget.
+    /// So the wire copy carries a short note in its place, keeping the kind, title
+    /// and id so the model knows which visual it made. The message that is emitted
+    /// and saved keeps the raw markup: the app renders the visual from it.
+    static func wireTranscript(_ messages: [Message]) -> [Message] {
+        var result: [Message] = []
+        result.reserveCapacity(messages.count)
+        for message in messages {
+            guard message.role == .assistant, message.toolCalls.contains(where: { $0.name == BuiltInTool.visual.rawValue })
+            else { result.append(message); continue }
+            var copy = message
+            copy.toolCalls = message.toolCalls.map { call in
+                guard call.name == BuiltInTool.visual.rawValue, var arguments = call.arguments.objectValue,
+                    case .string(let content)? = arguments["content"], !content.isEmpty
+                else { return call }
+                let kind = arguments["kind"]?.stringValue?.lowercased() == "html" ? "html" : "svg"
+                arguments["content"] = .string("[\(kind) markup of \(content.count) characters, shown to the user]")
+                var wired = call
+                wired.arguments = .object(arguments)
+                return wired
+            }
+            result.append(copy)
+        }
+        return result
     }
 }
 

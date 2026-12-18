@@ -250,6 +250,104 @@ extension Array where Element == AgentEvent {
     }
 }
 
+@Suite struct VisualWireTests {
+    /// Markup long enough to matter, with a run that cannot appear in a placeholder.
+    static let markup = "<svg><rect x=\"1\"/></svg>" + String(repeating: "x", count: 20_000)
+
+    /// The call named `name` the wire copy of `messages` carries.
+    private func wireCall(_ messages: [Message], _ name: String) -> ToolCall? {
+        messages.compactMap { message in message.toolCalls.first { $0.name == name } }.first
+    }
+
+    @Test func theProviderSeesAPlaceholderNotTheMarkup() async throws {
+        var requests: [GenerationRequest] = []
+        let provider = ScriptedProvider { request in
+            requests.append(request)
+            return request.messages.contains { $0.role == .tool }
+                ? .init(text: "Done.")
+                : .init(toolCalls: [
+                    ToolCall(
+                        id: "v1", name: "show_visual",
+                        arguments: [
+                            "content": .string(Self.markup), "kind": .string("svg"), "title": .string("Chart"),
+                        ]),
+                    ToolCall(id: "e1", name: "echo", arguments: ["text": "ping"]),
+                ])
+        }
+        let events = try await collect(
+            Agent(provider: provider, tools: [EchoTool()]).run(messages: [.user("draw")]))
+        #expect(events.stop == .stop)
+        // The second request carries the assistant message from the first turn.
+        let wire = try #require(requests.dropFirst().first)
+        let visual = try #require(wireCall(wire.messages, "show_visual"))
+        let content = try #require(visual.arguments["content"]?.stringValue)
+        #expect(content.hasPrefix("[svg markup of \(Self.markup.count) characters, shown to the user]"))
+        // The markup itself is gone from the wire, in every argument encoding.
+        #expect(!wire.messages.flatMap { $0.toolCalls }.map(\.arguments).map(\.jsonString).joined().contains(String(repeating: "x", count: 100)))
+        // What identifies the call stays: kind, title and the call's own name and id.
+        #expect(visual.arguments["kind"]?.stringValue == "svg")
+        #expect(visual.arguments["title"]?.stringValue == "Chart")
+        #expect(visual.name == "show_visual" && visual.id == "v1")
+        // Other tools' calls are untouched.
+        let echo = try #require(wireCall(wire.messages, "echo"))
+        #expect(echo.arguments["text"]?.stringValue == "ping")
+        // The emitted message, and so what the app saves and renders, keeps the raw markup.
+        let saved = try #require(events.assistantMessages.first { $0.toolCalls.contains { $0.name == "show_visual" } })
+        #expect(wireCall([saved], "show_visual")?.arguments["content"]?.stringValue == Self.markup)
+    }
+
+    @Test func markupFromPastTurnsIsReplacedToo() async throws {
+        final class Seen: @unchecked Sendable { var messages: [Message] = [] }
+        let seen = Seen()
+        let provider = ScriptedProvider { request in
+            seen.messages = request.messages
+            return .init(text: "ok")
+        }
+        let call = ToolCall(
+            name: "show_visual",
+            arguments: ["content": .string(Self.markup), "kind": .string("html"), "title": .string("Page")])
+        let history: [Message] = [
+            .system("s"), .user("draw"), .assistant("here", toolCalls: [call]), .tool("shown", call: call),
+            .user("thanks"),
+        ]
+        _ = try await collect(Agent(provider: provider).run(messages: history))
+        let visual = try #require(wireCall(seen.messages, "show_visual"))
+        #expect(visual.arguments["content"]?.stringValue == "[html markup of \(Self.markup.count) characters, shown to the user]")
+    }
+
+    @Test func placeholderKeepsABigVisualInsideTheBudget() {
+        let markup = String(repeating: "x", count: 60_000)
+        let transcript: [Message] = [
+            .system("s"), .user("draw"),
+            .assistant("", toolCalls: [ToolCall(name: "show_visual", arguments: ["content": .string(markup), "title": "T"])]),
+        ]
+        func tokens(_ list: [Message]) -> Int { list.reduce(0) { $0 + ContextBudget.estimateTokens($1) } }
+        // One visual alone outweighs the budget, so the raw transcript would push
+        // whole turns out. The wire copy it is fitted with does not.
+        #expect(tokens(transcript) > 12_000)
+        let wire = Agent.wireTranscript(transcript)
+        #expect(tokens(wire) < 1_000)
+        #expect(ContextBudget.fit(wire, budgetTokens: 12_000) == wire)
+        // The transformation is a copy: the transcript the app saved is untouched.
+        #expect(transcript[2].toolCalls.first?.arguments["content"]?.stringValue == markup)
+    }
+
+    @Test func wireCopyLeavesOtherCallsAlone() {
+        let messages: [Message] = [
+            .system("s"), .user("go"),
+            .assistant(
+                "two calls",
+                toolCalls: [
+                    ToolCall(name: "echo", arguments: ["text": "ping"]),
+                    ToolCall(name: "show_visual", arguments: ["content": .int(7)]),
+                    ToolCall(name: "unreadable_tool_call", arguments: ["reason": "bad format"]),
+                ]),
+        ]
+        let wire = Agent.wireTranscript(messages)
+        #expect(wire[2].toolCalls == messages[2].toolCalls)
+    }
+}
+
 @Suite struct ContextBudgetTests {
     @Test func leavesShortTranscriptAlone() {
         let messages: [Message] = [.system("s"), .user("hi"), .assistant("hello")]

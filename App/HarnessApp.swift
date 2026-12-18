@@ -130,14 +130,15 @@ struct RootView: View {
         fileprivate func applyLaunchArguments() {
             let defaults = UserDefaults.standard
             if let name = defaults.string(forKey: "openSheet") { sheet = Sheet(rawValue: name) }
-            // -addServer "Name|http://host:port/v1|model"
+            // -addServer "Name|http://host:port/v1|model[|apiKey]"
             if let server = defaults.string(forKey: "addServer") {
                 let parts = server.components(separatedBy: "|")
-                if parts.count == 3 {
+                if (3...4).contains(parts.count) {
                     let existing = app.library.endpoints.first { $0.name == parts[0] }
                     var endpoint = existing ?? RemoteEndpoint(name: parts[0], baseURL: parts[1], model: parts[2])
                     endpoint.baseURL = parts[1]
                     endpoint.model = parts[2]
+                    if parts.count == 4 { endpoint.apiKey = parts[3] }
                     app.save(endpoint)
                     app.select(.remote(endpoint.id))
                 }

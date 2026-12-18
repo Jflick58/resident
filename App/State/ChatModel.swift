@@ -35,6 +35,10 @@ final class ChatModel {
     /// A model to answer this chat with in place of the one selected in the app, while this chat is open.
     /// Set by a Shortcuts action that names a model.
     var modelOverride: ModelRef?
+    /// False while a Shortcuts action runs the turn: the action hands back the
+    /// reply text only, so a visual drawn in it would be seen by nobody. The
+    /// visual tool is left out of those turns, and the model answers in words.
+    var showsVisualsToUser = true
 
     init(conversation: Conversation, app: AppModel) {
         self.conversation = conversation
@@ -222,6 +226,9 @@ final class ChatModel {
                 let model = try await app.resolveModel(modelOverride ?? app.library.selected)
                 // A model without tool support gets none, rather than a prompt it cannot follow.
                 var (tools, groups) = model.capabilities.tools ? app.toolSet(for: preset) : ([], [])
+                // An action's user gets reply text only, so a drawn visual would
+                // be seen by nobody: the tool is not offered in those turns.
+                if !showsVisualsToUser { tools.removeAll { $0.spec.name == BuiltInTool.visual.rawValue } }
                 // Attachments are given to the model in the form it can take: the
                 // opening of each document plus a tool to read the rest, and the
                 // text found in photos when the model cannot see them.

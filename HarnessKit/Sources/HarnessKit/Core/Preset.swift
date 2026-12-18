@@ -21,7 +21,8 @@ public struct HarnessPreset: Codable, Hashable, Sendable, Identifiable {
     public var isBuiltIn: Bool
     /// The shape this was saved in. Before 2, every preset stored a temperature and 0.6 meant "no preference".
     /// Before 3 there were no file tools: an agent saved then gets them if it has any tools at all.
-    public var version = 3
+    /// Before 4 there was no Visuals tool: an agent with tools gets it, so drawn charts and plans show up.
+    public var version = 4
 
     public init(
         id: UUID = UUID(), name: String, symbol: String, summary: String, systemPrompt: String,
@@ -61,6 +62,7 @@ public struct HarnessPreset: Codable, Hashable, Sendable, Identifiable {
         temperature = saved < 2 && stored == 0.6 ? nil : stored
         isBuiltIn = try container.decode(Bool.self, forKey: .isBuiltIn)
         if saved < 3, !tools.isEmpty, !connectors.contains(.files) { connectors.append(.files) }
+        if saved < 4, !tools.isEmpty, !tools.contains(.visual) { tools.append(.visual) }
     }
 
     /// Generation options for this agent on a model with the given settings.
@@ -105,26 +107,26 @@ extension HarnessPreset {
     /// General agent: answers from the web when it needs current facts.
     public static let assistant = HarnessPreset(
         id: assistantID, name: "Assistant", symbol: "sparkles",
-        summary: "Searches the web, checks your calendar and reminders, and remembers what you tell it.",
+        summary: "Searches the web, checks your calendar and reminders, draws what you ask to see, and remembers what you tell it.",
         systemPrompt: """
             You are a helpful assistant running privately on the user's device.
             Answer directly and concisely. Use Markdown when it helps.
             When you pass on what a tool returned, give what the user asked about in plain words and leave out internal ids and field names.
             """,
-        tools: [.webSearch, .fetchPage, .runJavaScript, .saveMemory, .skills], connectors: [.calendar, .reminders, .files],
+        tools: [.webSearch, .fetchPage, .runJavaScript, .saveMemory, .visual, .skills], connectors: [.calendar, .reminders, .files],
         thinking: .low, isBuiltIn: true)
 
     /// Coding help with a sandbox to check work.
     public static let coder = HarnessPreset(
         id: coderID, name: "Coder", symbol: "chevron.left.forwardslash.chevron.right",
-        summary: "Writes and explains code, and runs JavaScript to check its work.",
+        summary: "Writes and explains code, runs JavaScript to check its work, and draws diagrams and plans.",
         systemPrompt: """
             You are a careful programming assistant running privately on the user's device.
             Give working code in fenced blocks with the language named. Explain briefly, after the code.
             Check your logic by running it before stating a result.
             If the request is ambiguous, state your assumption and proceed.
             """,
-        tools: [.runJavaScript, .webSearch, .fetchPage], connectors: [.files], thinking: .medium,
+        tools: [.runJavaScript, .webSearch, .fetchPage, .visual], connectors: [.files], thinking: .medium,
         maxOutputTokens: 4096, temperature: 0.3, isBuiltIn: true)
 
     /// Plain chat: nothing leaves the device and the full context goes to the conversation.

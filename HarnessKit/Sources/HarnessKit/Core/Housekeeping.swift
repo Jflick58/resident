@@ -89,10 +89,9 @@ public enum Housekeeping {
             "the", "user", "users", "is", "are", "was", "has", "have", "and", "not", "now", "they", "their", "any", "more",
             "anymore", "longer", "called", "named", "with", "that", "for", "from",
         ]
-        return Set(
-            fact.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-                .map { $0.count > 4 && $0.hasSuffix("s") ? String($0.dropLast()) : $0 }
-                .filter { $0.count > 2 && !dull.contains($0) })
+        let words = fact.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        let stems = words.map { $0.count > 4 && $0.hasSuffix("s") ? String($0.dropLast()) : $0 }
+        return Set(stems.filter { $0.count > 2 && !dull.contains($0) })
     }
 
     /// Openings that mean the model wrote down the request, not a fact.

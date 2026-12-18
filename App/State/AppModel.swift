@@ -503,6 +503,7 @@ final class AppModel {
             case .fetchPage: return [FetchPageTool()]
             case .runJavaScript: return [JavaScriptTool()]
             case .saveMemory: return memoryEnabled ? [SaveMemoryTool(store: memory)] : []
+            case .visual: return [ShowVisualTool()]
             }
         }
         // The file tools are the same whatever the files. GitHub, when the agent has it, adds its

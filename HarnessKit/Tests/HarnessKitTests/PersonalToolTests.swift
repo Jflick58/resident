@@ -166,6 +166,7 @@ private actor FakeSource: PersonalDataSource {
         let preset = try JSONDecoder().decode(HarnessPreset.self, from: Data(old.utf8))
         // None of the ones there were then. The file tools came later and are given to an agent that has tools.
         #expect(preset.connectors == [.files])
-        #expect(preset.tools == [.webSearch])
+        // Visuals came later too, and are given the same way.
+        #expect(preset.tools == [.webSearch, .visual])
     }
 }

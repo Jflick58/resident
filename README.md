@@ -82,6 +82,8 @@ The full detail, part by part with the file to read for each, is in [docs/HARNES
 - **Work with your phone.** Calendar and Reminders, read and written on the device.
 - **Work on files.** The tools a coding agent has (list, search, read, edit, write) on the app's folder in the Files app: put files in, take out what the model wrote. With GitHub connected, the model can clone a repository into it, change the code and open a pull request.
 - **Search and read the web.** Search and page reading run on the phone, with no account or key.
+
+- **Draw what you ask to see.** Charts, diagrams, mockups and floor plans come back as SVG or HTML, rendered right in the chat — sanitized before they are shown, and nothing about them leaves the phone.
 - **Run code.** A JavaScript sandbox with no network and no file access.
 - **Read what you attach.** Photos, PDFs and documents, with text recognition for scans.
 - **Remember.** A small memory you can read, edit, switch off or wipe.

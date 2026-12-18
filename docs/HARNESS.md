@@ -21,14 +21,19 @@ being built, and the two packages keep that name (`HarnessKit`, `HarnessMLX`).
   offer (one line each), the date, then memory. It says nothing about any
   particular tool; each tool's own description says when to use it.
 - **Two classes of tool**: the built-in tools (web search, page reader,
-  JavaScript, memory, skills) have a switch each, are all on in a new preset,
-  and are always declared when on. Everything else is a connector
+  JavaScript, memory, skills, visuals) have a switch each, are all on in a new
+  preset, and are always declared when on. Everything else is a connector
   (Calendar and Reminders on the device, and any MCP server added), switched
   per preset and opened on demand as described below.
 - **Tools**: web search (DuckDuckGo HTML endpoint, on-device, no key), page
   reader (HTML to text, then BM25 passage ranking against the question so a
   long page costs a few hundred tokens), JavaScript (JavaScriptCore, no network
-  or files, 5 second limit), memory (one small text file the user can edit).
+  or files, 5 second limit), memory (one small text file the user can edit),
+  visuals (`VisualTool.swift`: the model draws a chart, diagram or plan as SVG
+  or HTML; the markup is cleaned, the page it is shown in carries a
+  Content-Security-Policy that runs no script but its own size report and loads
+  nothing from anywhere, and the view cancels every navigation past the load,
+  so the drawing is seen, not described, and nothing about it leaves the phone)
 - **On-device provider** (`MLXEngine.swift`): keeps one `ChatSession` and feeds
   it only messages it has not seen, so each agent step processes new tokens
   rather than the whole transcript. Thinking is switched through the model's

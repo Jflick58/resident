@@ -1,3 +1,4 @@
+import HarnessKit
 import SwiftUI
 
 /// Renders the Markdown that chat models write: paragraphs, headings, lists,
@@ -43,8 +44,16 @@ struct MarkdownView: View {
                 .overlay(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
                 }
-        case .code(let language, let code):
-            CodeBlockView(language: language, code: code)
+        case .code(let language, let code, let closed):
+            // A fenced svg or html block is shown as the picture it draws — once
+            // its fence is closed. While a reply is still streaming the block is
+            // half written, so it stays code instead of a card that would render
+            // half a picture, or none.
+            if closed, let artifact = VisualRendering.artifact(language: language, code: code) {
+                VisualCardView(artifact: artifact)
+            } else {
+                CodeBlockView(language: language, code: code)
+            }
         case .table(let rows):
             ScrollView(.horizontal, showsIndicators: false) {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
@@ -109,144 +118,5 @@ struct CodeBlockView: View {
             }
         }
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-enum MarkdownBlock: Equatable {
-    struct ListItem: Equatable {
-        var marker: String
-        var text: String
-        var indent: Int
-    }
-
-    case paragraph(String)
-    case heading(Int, String)
-    case list([ListItem])
-    case quote(String)
-    case code(language: String, code: String)
-    case table([[String]])
-    case rule
-
-    static func parse(_ text: String) -> [MarkdownBlock] {
-        var blocks: [MarkdownBlock] = []
-        var paragraph: [String] = []
-        var list: [ListItem] = []
-        var quote: [String] = []
-        var table: [[String]] = []
-
-        func flush() {
-            if !paragraph.isEmpty {
-                blocks.append(.paragraph(paragraph.joined(separator: "\n")))
-                paragraph = []
-            }
-            if !list.isEmpty {
-                blocks.append(.list(list))
-                list = []
-            }
-            if !quote.isEmpty {
-                blocks.append(.quote(quote.joined(separator: "\n")))
-                quote = []
-            }
-            if !table.isEmpty {
-                blocks.append(.table(table))
-                table = []
-            }
-        }
-
-        let lines = stripSimpleHTML(text).components(separatedBy: "\n")
-        var index = 0
-        while index < lines.count {
-            let line = lines[index]
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-
-            if trimmed.hasPrefix("```") {
-                flush()
-                let language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                var code: [String] = []
-                index += 1
-                // An unterminated fence, as during streaming, runs to the end.
-                while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                    code.append(lines[index])
-                    index += 1
-                }
-                blocks.append(.code(language: language, code: code.joined(separator: "\n")))
-                index += 1
-                continue
-            }
-
-            if trimmed.isEmpty {
-                flush()
-            } else if let heading = heading(trimmed) {
-                flush()
-                blocks.append(heading)
-            } else if trimmed == "---" || trimmed == "***" || trimmed == "___" {
-                flush()
-                blocks.append(.rule)
-            } else if trimmed.hasPrefix("|"), trimmed.hasSuffix("|"), trimmed.count > 1 {
-                if table.isEmpty { flush() }
-                let cells = trimmed.dropFirst().dropLast().components(separatedBy: "|")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                // Skip the |---|---| separator row.
-                let isSeparator = cells.allSatisfy { cell in
-                    !cell.isEmpty && cell.allSatisfy { $0 == "-" || $0 == ":" }
-                }
-                if !isSeparator { table.append(cells) }
-            } else if let item = listItem(line) {
-                if list.isEmpty { flush() }
-                list.append(item)
-            } else if trimmed.hasPrefix(">") {
-                if quote.isEmpty { flush() }
-                quote.append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
-            } else if !list.isEmpty {
-                // A continuation line of the previous list item.
-                list[list.count - 1].text += " " + trimmed
-            } else {
-                if !quote.isEmpty || !table.isEmpty { flush() }
-                paragraph.append(trimmed)
-            }
-            index += 1
-        }
-        flush()
-        return blocks
-    }
-
-    /// Models sometimes reach for HTML that Markdown renderers on the web accept.
-    /// Collapsible sections are shown open, with the summary as a bold line.
-    static func stripSimpleHTML(_ text: String) -> String {
-        guard text.contains("<") else { return text }
-        var result = text
-        for tag in ["<details>", "</details>", "<details open>"] {
-            result = result.replacingOccurrences(of: tag, with: "")
-        }
-        result = result.replacingOccurrences(of: "<summary>", with: "**")
-        result = result.replacingOccurrences(of: "</summary>", with: "**\n")
-        for tag in ["<br>", "<br/>", "<br />"] {
-            result = result.replacingOccurrences(of: tag, with: "\n")
-        }
-        return result
-    }
-
-    private static func heading(_ line: String) -> MarkdownBlock? {
-        let hashes = line.prefix { $0 == "#" }.count
-        guard (1...6).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
-        return .heading(hashes, String(line.dropFirst(hashes + 1)))
-    }
-
-    private static func listItem(_ line: String) -> ListItem? {
-        let leading = line.prefix { $0 == " " || $0 == "\t" }
-        let indent = leading.reduce(0) { $0 + ($1 == "\t" ? 2 : 1) } / 2
-        let body = line.dropFirst(leading.count)
-
-        for bullet in ["- ", "* ", "+ "] where body.hasPrefix(bullet) {
-            return ListItem(marker: "•", text: String(body.dropFirst(2)), indent: indent)
-        }
-        let digits = body.prefix { $0.isNumber }
-        if !digits.isEmpty, digits.count <= 3 {
-            let rest = body.dropFirst(digits.count)
-            if rest.hasPrefix(". ") || rest.hasPrefix(") ") {
-                return ListItem(marker: "\(digits).", text: String(rest.dropFirst(2)), indent: indent)
-            }
-        }
-        return nil
     }
 }
