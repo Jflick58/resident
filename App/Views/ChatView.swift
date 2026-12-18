@@ -17,6 +17,14 @@ struct ChatView: View {
                 transcript
             }
         }
+        // A tap on the conversation puts the keyboard away. Dragging the conversation down does too,
+        // but an empty chat has nothing to drag, and neither has one that fits a wide screen.
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
+        )
         .safeAreaInset(edge: .bottom) {
             ComposerView(chat: chat, showPresets: showPresets)
                 .frame(maxWidth: Self.readableWidth)
