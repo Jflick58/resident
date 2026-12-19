@@ -173,6 +173,30 @@ being built, and the two packages keep that name (`HarnessKit`, `HarnessMLX`).
   to a tool it was not told about, or one it cannot parse. The engine hands
   those to the agent as calls that fail with a readable error, so the model
   can correct itself instead of the turn ending empty.
+- **When a call fails** (`Agent.swift`, `MCPConnection.swift`, `WebTools.swift`):
+  a failed call does not end the turn. Its result is a sentence saying what
+  went wrong and, where there is one, what to do next, and the model reads it
+  like any other result. When a step asks for several calls, each is run and
+  answered on its own, so one failing does not lose the others. The harness
+  does not make a failed call again by itself: the model decides, with the
+  error in front of it, and the same call with the same arguments is refused
+  the third time. Every tool has a time limit: 5 seconds for a script, 20 for
+  a search or a page, 60 for a connector. Two things are put right without the
+  model: a sign-in that has run out is renewed once, and a session the server
+  has forgotten is started again once. If the renewal fails, the model is told
+  to send the user to Settings > Connectors to sign in. A tool that does not
+  exist is answered with the nearest real ones, and a call that cannot be read
+  with a request to write it again. A turn that runs out of steps ends with
+  the model saying what is left, and Continue picks it up.
+- **JavaScript sandbox** (`JavaScriptTool.swift`): each run gets a new
+  JavaScriptCore context, the language with nothing around it: no network (no
+  `fetch`), no files, no DOM, no timers, no modules. `console.log` and the
+  value of the last expression are what comes back. Nothing carries over from
+  one run to the next, so a script cannot leave anything behind for a later
+  one. A run that passes 5 seconds is answered with an error naming a possible
+  infinite loop. JavaScriptCore gives an app no way to interrupt a script, so
+  one that never ends keeps its own thread until the app closes; the model has
+  its answer at 5 seconds either way.
 - **Resumable turns** (`ChatModel.continueTurn`): the chat is saved after every
   finished step. A turn cut off by the app closing shows a Continue button;
   one paused by the app going to the background carries on by itself when the
