@@ -68,6 +68,7 @@ With small models, the harness matters more than the model. This is what Residen
 | 📚 | **Skills.** Saved instructions for one kind of task, loaded only when a task matches. The model can propose new ones and update old ones. | Know-how without a longer prompt. |
 | ✂️ | **Trimmed tool definitions.** Descriptions and schemas are cut to what a model needs to make the call. | Opened tools went from 5,500 tokens to under 3,000, and tasks got a third faster. |
 | 🔒 | **Constrained tool calls.** For a model that writes its calls as JSON (Qwen 3, the Llama family), a grammar admits only a declared tool and valid arguments once a call starts. The other formats (LFM3, Qwen 3.5, Bonsai) are parsed, and a call that cannot be read goes back to the model as an error. | No malformed calls to recover from where the grammar applies, and none lost where it does not. |
+| 🧯 | **Errors the model can act on.** A failed call comes back as a sentence saying what went wrong and what to do next. Every tool has a time limit, an expired sign-in is renewed without the model, and the same call is refused the third time. | The model can correct itself instead of making the same call again. |
 | 🧮 | **A context budget.** Old tool results are shortened first, then old turns dropped. Long pages are ranked against the question and only the best passages kept. | A long chat or a long web page does not crowd out the question. |
 | ♻️ | **Incremental prompts.** Each step feeds the model only what it has not seen. | Steps after the first start in a fraction of a second. |
 | 💭 | **Thinking control.** Off, Low, Medium or High, from the chat itself. | Spend tokens on thought only when the task needs it. |
@@ -84,7 +85,7 @@ The full detail, part by part with the file to read for each, is in [docs/HARNES
 - **Search and read the web.** Search and page reading run on the phone, with no account or key.
 
 - **Draw what you ask to see.** Charts, diagrams, mockups and floor plans come back as SVG or HTML, rendered right in the chat — sanitized before they are shown, and nothing about them leaves the phone.
-- **Run code.** A JavaScript sandbox with no network and no file access.
+- **Run code.** A JavaScript sandbox with no network and no file access. Every run starts fresh, with a five-second limit.
 - **Read what you attach.** Photos, PDFs and documents, with text recognition for scans.
 - **Remember.** A small memory you can read, edit, switch off or wipe.
 - **Take dictation.** A speech model on the device turns your voice into the message.
@@ -122,6 +123,7 @@ Claims about harnesses are cheap, so these are the numbers behind ours. Each is 
 | The same 12 tasks with all tools declared up front | 10 of 12, with an 18,600-token prompt and 97 seconds a task |
 | A change to this repository, asked for in one sentence and made for real, LFM3 1.7B (6-bit) | It cloned the repository, changed the one line asked for and opened [pull request #5](https://github.com/jflick58/resident/pull/5) in **9 tool calls and 55 seconds**. Three practice runs on a copy of the repository made the same change first, in 80 to 117 seconds |
 | Speed on an iPhone Duo, LFM3 1.7B, app on screen | About 65 tokens a second with the 6-bit build the app offers there, 76 to 95 with the 4-bit |
+| 19 requests in one chat on an iPhone Duo on battery, each a web search, a page to read or a script to run, LFM3 1.7B (6-bit) | **36 tool calls in 8 minutes.** The app held about 1.7 GB of memory, 2.1 GB at most. Speed fell from about 61 tokens a second to about 29 as the phone warmed and the chat grew. The battery reading moves in steps of 5% and moved one step, so the run was too short to put a number on battery. `-measure YES` on a debug build writes the log these come from |
 | LFM3 1.7B's builds against the weights as trained, on 42 prompts from the suite | The 4-bit build picks the same next token **89.5%** of the time, 5-bit 93.8%, 6-bit **97.3%**, 8-bit 98.6%. The app offers the 6-bit where it fits with a full-length chat and the 4-bit elsewhere |
 
 `harness-spike` in `HarnessMLX` reruns these on your own Mac, and `spike-results/` holds the raw results. [`evals/README.md`](evals/README.md) covers the suite of 423 cases and the comparison of builds.

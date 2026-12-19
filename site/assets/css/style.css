@@ -389,6 +389,23 @@ h2.beats span { display: inline-block; }
 .evidence p { margin: 0; color: var(--muted); }
 .evidence strong { color: var(--text); }
 
+/* What was measured: a figure and what it is a figure of. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  max-width: 1080px;
+  margin: 26px 0 0;
+}
+.figures > div {
+  padding: 20px 22px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.figures dt { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
+.figures dd { margin: 6px 0 0; color: var(--muted); font-size: 0.95rem; }
+
 .group { margin-top: 56px; font-size: 1.35rem; }
 
 .narrow > * { max-width: 760px; }
@@ -477,6 +494,7 @@ details p { color: var(--muted); }
   .shot { flex: none; width: 72%; scroll-snap-align: center; }
 
   /* Each row of the table becomes a short stack, with its columns named. */
+  .figures { grid-template-columns: 1fr 1fr; gap: 12px; }
   .fixes > div { grid-template-columns: 1fr; gap: 6px; }
   .fixes .head { display: none; }
   .fixes span:nth-child(2)::before { content: "Resident: "; color: var(--text); font-weight: 600; }
@@ -485,6 +503,7 @@ details p { color: var(--muted); }
 
 @media (min-width: 721px) and (max-width: 960px) {
   .grid { grid-template-columns: repeat(2, 1fr); }
+  .figures { grid-template-columns: repeat(2, 1fr); }
 }
 @media (min-width: 721px) and (max-width: 1080px) {
   .grid.four { grid-template-columns: repeat(2, 1fr); }
