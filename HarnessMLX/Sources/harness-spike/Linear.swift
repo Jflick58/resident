@@ -53,8 +53,8 @@ struct LinearTool: Tool {
                 return .error("Issue not found: \(text("id")).")
             }
             return text("id").contains("412")
-                ? ToolResult("ENG-412  Fix login crash on iOS 27\nstatus: In Progress  priority: Urgent  assignee: Justin  team: Engineering\ndescription: The app crashes on launch after signing in with a passkey.")
-                : ToolResult("ENG-431  Add export to CSV\nstatus: Todo  priority: Medium  assignee: Justin  team: Engineering\ndescription: Customers want to export reports.")
+                ? ToolResult("ENG-412  Fix login crash on iOS 27\nstatus: In Progress  priority: Urgent  assignee: Alex  team: Engineering\ndescription: The app crashes on launch after signing in with a passkey.")
+                : ToolResult("ENG-431  Add export to CSV\nstatus: Todo  priority: Medium  assignee: Alex  team: Engineering\ndescription: Customers want to export reports.")
         case "save_issue":
             if text("id").isEmpty {
                 guard !text("team").isEmpty, !text("title").isEmpty else { return .error("team and title are required when creating an issue.") }
@@ -85,8 +85,8 @@ struct LinearTool: Tool {
             return ToolResult(
                 text("team").lowercased().hasPrefix("des")
                     ? "Aiko Tanaka <aiko@acme.example>\nBen Ortiz <ben@acme.example>"
-                    : "Aiko Tanaka <aiko@acme.example>\nBen Ortiz <ben@acme.example>\nDana Whit <dana@acme.example>\nJustin <justin@acme.example>")
-        case "get_user": return ToolResult("Justin <justin@acme.example>  teams: Engineering")
+                    : "Aiko Tanaka <aiko@acme.example>\nBen Ortiz <ben@acme.example>\nDana Whit <dana@acme.example>\nAlex <alex@acme.example>")
+        case "get_user": return ToolResult("Alex <alex@acme.example>  teams: Engineering")
         case "list_issue_statuses": return ToolResult("Backlog, Todo, In Progress, In Review, Done, Canceled")
         case "list_cycles": return ToolResult("Cycle 31  2026-11-09 to 2026-11-22  current")
         default: return ToolResult("No results.")

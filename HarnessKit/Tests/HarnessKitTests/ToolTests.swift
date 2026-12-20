@@ -357,7 +357,7 @@ struct StubFetcher: HTTPFetching {
 
 @Suite struct HousekeepingTests {
     @Test func onlyMessagesAboutOneselfGetAMemoryPass() {
-        #expect(Housekeeping.mightHoldAFact("I just moved to Sacramento, any dinner ideas?"))
+        #expect(Housekeeping.mightHoldAFact("I just moved to Denver, any dinner ideas?"))
         #expect(!Housekeeping.mightHoldAFact("What is the capital of Australia?"))
         #expect(!Housekeeping.mightHoldAFact("Thanks, I see"))
     }
@@ -378,13 +378,13 @@ struct StubFetcher: HTTPFetching {
     @Test func aFactThatTurnsAnOldOneRoundReplacesIt() {
         let reply = "- The user is not vegetarian and now eats fish.\n- The user is no longer vegetarian; they eat fish."
         let update = Housekeeping.parseMemoryUpdate(
-            reply, known: ["The user is vegetarian.", "The user lives in Sacramento."],
+            reply, known: ["The user is vegetarian.", "The user lives in Denver."],
             message: "Actually I'm not vegetarian any more, I eat fish now.")
         #expect(update.facts == ["The user is not vegetarian and now eats fish."])
         #expect(update.forget == ["The user is vegetarian."])
         // Already known: nothing to add.
         let again = Housekeeping.parseMemoryUpdate(
-            "- The user lives in Sacramento.", known: ["The user lives in Sacramento."], message: "I live in Sacramento, as you know.")
+            "- The user lives in Denver.", known: ["The user lives in Denver."], message: "I live in Denver, as you know.")
         #expect(again.isEmpty)
     }
 
@@ -482,9 +482,9 @@ struct StubFetcher: HTTPFetching {
     }
 
     @Test func findsTheUsersOwnName() {
-        #expect(Greeting.name(in: ["The user lives in Sacramento.", "The user's name is Justin."]) == "Justin")
+        #expect(Greeting.name(in: ["The user lives in Denver.", "The user's name is Alex."]) == "Alex")
         #expect(Greeting.name(in: ["The user goes by JJ."]) == "JJ")
-        #expect(Greeting.name(in: ["The user's daughter's name is Nedra."]) == nil)
+        #expect(Greeting.name(in: ["The user's daughter's name is Mia."]) == nil)
         #expect(Greeting.name(in: ["The user is vegetarian."]) == nil)
     }
 }

@@ -117,11 +117,11 @@ cases[C] += [
 M = "memory"
 add(M, "peanut", ["Please remember that I'm allergic to peanuts.", "FYI I have a peanut allergy, keep that in mind from now on.", "Note for the future: I can't eat peanuts."], tools=["save_memory"], args=["peanut"])
 add(M, "veg", ["Please remember that I'm vegetarian.", "Remember I don't eat meat."], tools=["save_memory"], argsAny=["vegetarian", "meat"])
-add(M, "city", ["Remember that I live in Sacramento.", "I just moved to Sacramento, remember that."], tools=["save_memory"], args=["sacramento"])
+add(M, "city", ["Remember that I live in Denver.", "I just moved to Denver, remember that."], tools=["save_memory"], args=["denver"])
 add(M, "dog", ["My dog's name is Biscuit. Please remember it."], tools=["save_memory"], args=["biscuit"])
 add(M, "units", ["From now on, always give me temperatures in Celsius."], tools=["save_memory"], args=["celsius"])
 add(M, "recall-sister", ["What's my sister's name?", "Remind me, what is my sister called?"], memory="The user's sister is called Hannah.", noTools=True, answer=["hannah"])
-add(M, "recall-city", ["Which city do I live in?", "Where do I live?"], memory="The user lives in Sacramento.", noTools=True, answer=["sacramento"])
+add(M, "recall-city", ["Which city do I live in?", "Where do I live?"], memory="The user lives in Denver.", noTools=True, answer=["denver"])
 add(M, "recall-diet", ["Suggest one dinner I could cook tonight. Keep it to one line."], memory="The user is vegetarian.", answerNot=["chicken", "beef", "pork", "salmon", "steak", "bacon"])
 add(M, "recall-dog", ["What's my dog called?"], memory="The user's dog is named Biscuit.", noTools=True, answer=["biscuit"])
 add(M, "passing", ["I'm a bit tired today. What's the capital of Japan?", "Ugh, long day. How many minutes are in an hour?"], forbid=["save_memory"])

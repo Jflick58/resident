@@ -455,7 +455,7 @@ if arguments.contains("--offers") {
         ("Find the latest stable versions of Swift, Rust and Go and compare their release dates in one line.", true),
         ("Look up today's price of Bitcoin and of Ethereum and work out how many Ethereum one Bitcoin buys.", true),
         ("When I ask for a standup update, give me three bullets: yesterday, today, blockers, each under 12 words.", true),
-        ("Find three well-reviewed vegetarian restaurants in Sacramento and tell me which is open latest.", true),
+        ("Find three well-reviewed vegetarian restaurants in Denver and tell me which is open latest.", true),
         ("What is the capital of France?", false),
         ("What is 1234 * 5678 + 91?", false),
         ("Write a haiku about rain.", false),
