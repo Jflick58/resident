@@ -1,6 +1,8 @@
 // A small MCP server with OAuth, for trying the app's connector sign-in without
 // a real account. No dependencies:  node tools/mock-mcp-server.mjs [port]
 // Approves every sign-in at once. Tokens last 60 seconds so renewal is exercised.
+// A second server at /ask speaks the sessionless protocol (2026-07-28), needs no
+// sign-in, and asks the user before it sends anything, as Google's servers do.
 import http from 'node:http';
 import crypto from 'node:crypto';
 
@@ -88,5 +90,42 @@ http.createServer(async (req, res) => {
       default: return send(res, 200, { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } });
     }
   }
+  if (url.pathname === '/ask') {
+    const message = JSON.parse(body);
+    const meta = message.params?._meta || {};
+    const result = value => send(res, 200, { jsonrpc: '2.0', id: message.id, result: { resultType: 'complete', ...value } });
+    const refuse = (status, code, text) => send(res, status, { jsonrpc: '2.0', id: message.id, error: { code, message: text } });
+    // No handshake: every request has to say which protocol it speaks, in its body and its headers.
+    if (meta['io.modelcontextprotocol/protocolVersion'] !== '2026-07-28' || req.headers['mcp-protocol-version'] !== '2026-07-28'
+      || req.headers['mcp-method'] !== message.method) return refuse(400, -32020, 'Header missing');
+    switch (message.method) {
+      case 'server/discover':
+        return result({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, ttlMs: 0, cacheScope: 'public',
+          _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'mock-mail', title: 'Mock Mail' } } });
+      case 'tools/list':
+        return result({ ttlMs: 0, cacheScope: 'public', tools: [{ name: 'send_message', description: 'Send a short message to someone.',
+          inputSchema: { type: 'object', properties: { to: { type: 'string', description: 'Who it is for' } }, required: ['to'] } }] });
+      case 'tools/call': {
+        const to = String(message.params.arguments?.to || 'nobody');
+        const answer = message.params.inputResponses?.approval_choice;
+        if (!answer) {
+          if (!meta['io.modelcontextprotocol/clientCapabilities']?.elicitation)
+            return refuse(400, -32021, 'This action requires user confirmation, which this client does not support.');
+          return send(res, 200, { jsonrpc: '2.0', id: message.id, result: { resultType: 'input_required', requestState: `to:${to}`,
+            inputRequests: { approval_choice: { method: 'elicitation/create', params: { mode: 'form',
+              message: `**A short hello**  \nTo: ${to}  \n**From:** you`,
+              requestedSchema: { type: 'object', required: ['approval_choice'], properties: { approval_choice: { type: 'string',
+                title: `Allow ${meta['io.modelcontextprotocol/clientInfo']?.name || 'this app'} to use send_message for this recipient?`,
+                enum: ['ALLOW_ONCE', 'ALLOW_TOOL_ALWAYS', 'DENY_ONCE'], enumNames: ['Allow once', 'Always allow this tool', "Don't allow"] } } } } } } } });
+        }
+        // The answer counts only for the call it was asked about.
+        if (message.params.requestState !== `to:${to}`) return refuse(400, -32602, 'This answer belongs to another call.');
+        if (answer.action === 'accept' && String(answer.content?.approval_choice).startsWith('ALLOW'))
+          return result({ content: [{ type: 'text', text: `Sent to ${to}.` }] });
+        return result({ isError: true, content: [{ type: 'text', text: 'Action canceled. The user declined the confirmation request.' }] });
+      }
+      default: return refuse(404, -32601, 'Method not found');
+    }
+  }
   send(res, 404, { error: 'not found' });
-}).listen(port, () => console.log(`mock MCP server at ${base}/mcp`));
+}).listen(port, () => console.log(`mock MCP servers at ${base}/mcp and ${base}/ask`));

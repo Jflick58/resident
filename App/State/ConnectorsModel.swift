@@ -50,6 +50,49 @@ final class ConnectorsModel {
         codeAnswer = nil
     }
 
+    // MARK: Questions from a service
+
+    /// A service's question about a call it is about to make, while it is on screen.
+    struct Approval: Identifiable {
+        var question: MCPQuestion
+        var id: UUID { question.id }
+    }
+    private(set) var approval: Approval?
+    /// Every question still unanswered, first asked first. Only the first is on screen.
+    @ObservationIgnored private var waiting: [(question: MCPQuestion, answer: CheckedContinuation<MCPAnswer?, Never>)] = []
+
+    /// Puts a service's question in front of the user and waits for what they do with it.
+    /// Nil when nobody is there to ask, as when a shortcut runs the app out of sight.
+    func ask(_ question: MCPQuestion) async -> MCPAnswer? {
+        guard UIApplication.shared.applicationState != .background else { return nil }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiting.append((question, continuation))
+                showNextQuestion()
+            }
+        } onCancel: {
+            // The turn was stopped: the question goes away, and the service is told nothing was chosen.
+            Task { @MainActor in self.settle(question.id, with: .cancel) }
+        }
+    }
+
+    /// Answers the question on screen.
+    func answerApproval(_ answer: MCPAnswer) {
+        if let approval { settle(approval.id, with: answer) }
+    }
+
+    private func settle(_ id: UUID, with answer: MCPAnswer?) {
+        guard let index = waiting.firstIndex(where: { $0.question.id == id }) else { return }
+        let asked = waiting.remove(at: index)
+        if approval?.id == id { approval = nil }
+        asked.answer.resume(returning: answer)
+        showNextQuestion()
+    }
+
+    private func showNextQuestion() {
+        if approval == nil, let next = waiting.first { approval = Approval(question: next.question) }
+    }
+
     init(store: Store) {
         self.store = store
         servers = store.loadServers()
@@ -70,7 +113,13 @@ final class ConnectorsModel {
         let saved = Keychain.get("mcp.\(id.uuidString)").flatMap {
             try? JSONDecoder().decode(MCPCredentials.self, from: Data($0.utf8))
         }
-        let connection = MCPConnection(url: url, credentials: saved) { credentials in
+        let ask: MCPAsk = { [weak self] question in
+            // Named as the user knows it now, which may not be what it was called when it was added.
+            var question = question
+            if let name = await self?.server(id)?.name, !name.isEmpty { question.server = name }
+            return await self?.ask(question)
+        }
+        let connection = MCPConnection(url: url, credentials: saved, name: server.name.isEmpty ? nil : server.name, ask: ask) { credentials in
             let text = credentials.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }
             Keychain.set(text ?? "", for: "mcp.\(id.uuidString)")
         }

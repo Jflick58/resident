@@ -29,22 +29,7 @@ struct SuggestedConnector: Identifiable {
     }
 
     private static let googleHint =
-        "needs a Google client ID. Create an iOS OAuth client for bundle ID \(AppIdentity.bundleID) in Google Cloud, then enter its ID under Advanced and tap again."
-
-    /// Google's servers for these answer only Workspace accounts enrolled in its developer
-    /// preview: a personal Gmail account signs in and is then refused with a 403. Kept
-    /// here, unlisted, until Google opens them.
-    static let waitingOnGoogle = [
-        SuggestedConnector(
-            name: "Gmail", url: "https://gmailmcp.googleapis.com/mcp/v1", detail: "Search and read mail, write drafts", symbol: "envelope",
-            clientIDHint: "Gmail " + googleHint, builtInKeys: ("GoogleClientID", nil),
-            scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"],
-            onlyTools: ["search_threads", "get_thread", "create_draft"]),
-        SuggestedConnector(
-            name: "Google Calendar", url: "https://calendarmcp.googleapis.com/mcp/v1", detail: "Events across your Google calendars", symbol: "calendar",
-            clientIDHint: "Google Calendar " + googleHint, builtInKeys: ("GoogleClientID", nil),
-            onlyTools: ["list_events", "create_event", "update_event", "delete_event", "suggest_time"]),
-    ]
+        "needs a Google client ID. Create an iOS OAuth client for bundle ID \(AppIdentity.bundleID) in Google Cloud, tick “Use this client for an AI-powered agent”, then enter its ID under Advanced and tap again."
 
     static let all = [
         SuggestedConnector(
@@ -59,6 +44,22 @@ struct SuggestedConnector: Identifiable {
         SuggestedConnector(name: "Sentry", url: "https://mcp.sentry.dev/mcp", detail: "Errors in your apps", symbol: "exclamationmark.triangle"),
         SuggestedConnector(name: "Hugging Face", url: "https://huggingface.co/mcp", detail: "Models, datasets and Spaces", symbol: "cube"),
         SuggestedConnector(name: "DeepWiki", url: "https://mcp.deepwiki.com/mcp", detail: "Ask about any public GitHub repository", symbol: "book"),
+        // Google's servers ask the user before they send, invite or delete, so the tools that do
+        // are on from the start. The permissions are the fewest those tools need: labels, filters
+        // and the trash would take more, and stay off.
+        SuggestedConnector(
+            name: "Gmail", url: "https://gmailmcp.googleapis.com/mcp/v1", detail: "Search, read, draft and send mail", symbol: "envelope",
+            clientIDHint: "Gmail " + googleHint, builtInKeys: ("GoogleClientID", nil),
+            scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"],
+            onlyTools: ["search_threads", "get_thread", "create_draft", "send_message", "reply"]),
+        SuggestedConnector(
+            name: "Google Calendar", url: "https://calendarmcp.googleapis.com/mcp/v1", detail: "Events across your Google calendars", symbol: "calendar",
+            clientIDHint: "Google Calendar " + googleHint, builtInKeys: ("GoogleClientID", nil),
+            scopes: [
+                "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events.freebusy",
+                "https://www.googleapis.com/auth/calendar.events.readonly", "https://www.googleapis.com/auth/calendar.events",
+            ],
+            onlyTools: ["list_events", "create_event", "update_event", "delete_event", "suggest_time"]),
     ]
 }
 

@@ -84,16 +84,22 @@ public actor MCPConnection {
     private let client: MCPClient
     private let oauth: OAuthFlow
     private var credentials: MCPCredentials?
+    private let name: String?
+    private let ask: MCPAsk?
     private let onCredentialsChange: @Sendable (MCPCredentials?) -> Void
 
+    /// `ask` puts a server's question in front of the user. Without it the server is
+    /// told this app cannot, and a call that needs an answer is refused by the server.
     public init(
-        url: URL, credentials: MCPCredentials?, session: URLSession = .shared,
+        url: URL, credentials: MCPCredentials?, session: URLSession = .shared, name: String? = nil, ask: MCPAsk? = nil,
         onCredentialsChange: @escaping @Sendable (MCPCredentials?) -> Void = { _ in }
     ) {
         serverURL = url
-        client = MCPClient(url: url, session: session)
+        client = MCPClient(url: url, session: session, answersForms: ask != nil)
         oauth = OAuthFlow(session: session)
         self.credentials = credentials
+        self.name = name
+        self.ask = ask
         self.onCredentialsChange = onCredentialsChange
     }
 
@@ -111,8 +117,47 @@ public actor MCPConnection {
         try await authorized { try await self.client.listTools(token: $0) }
     }
 
-    public func callTool(_ name: String, arguments: JSONValue) async throws -> ToolResult {
-        try await authorized { try await self.client.callTool(name, arguments: arguments, token: $0) }
+    /// Calls a tool. When the server asks the user something first, as a service does
+    /// before it sends or deletes for them, the question is shown and the call is made
+    /// again with the answer. `schema` is the tool's own description of its parameters.
+    public func callTool(_ tool: String, arguments: JSONValue, schema: JSONValue? = nil) async throws -> ToolResult {
+        var answers: [String: JSONValue]?
+        var state: String?
+        var wasAsked = false
+        // A server may ask again when an answer does not satisfy it, but not without end.
+        for _ in 0..<5 {
+            let step = try await authorized { [answers, state] in
+                try await self.client.callTool(tool, arguments: arguments, schema: schema, answers: answers, state: state, token: $0)
+            }
+            switch step {
+            case .done(var result):
+                if wasAsked, result.isError {
+                    result.text += "\nThe user was asked and the action did not go ahead. Do not try it again, or another way, unless the user asks."
+                }
+                return result
+            case .needsInput(let requests, let newState):
+                var collected: [String: JSONValue] = [:]
+                for key in requests.keys.sorted() {
+                    guard let ask, let request = requests[key],
+                        let question = MCPQuestion(
+                            request: request, server: name ?? serverURL.host ?? "The service", host: serverURL.host ?? "", tool: tool)
+                    else {
+                        return .error("\(name ?? "The service") asked for something this app cannot give it, so the call was not made.")
+                    }
+                    guard let answer = await ask(question) else {
+                        return .error(
+                            "\(question.server) needs the user's go-ahead for this, and they can only give it with the app open. Tell the user to open Resident and ask again.")
+                    }
+                    try Task.checkCancellation()
+                    collected[key] = answer.response
+                    wasAsked = true
+                }
+                // Only what this answer came with goes back: a note from an earlier round is spent.
+                answers = collected.isEmpty ? nil : collected
+                state = newState
+            }
+        }
+        return .error("\(name ?? "The service") kept asking for more, so the call was given up.")
     }
 
     /// The current access token, renewed first if it has run out. For calling the
@@ -191,7 +236,8 @@ public struct MCPTool: Tool {
 
     public func call(_ arguments: JSONValue) async -> ToolResult {
         do {
-            var result = try await connection.callTool(info.name, arguments: arguments.objectValue == nil ? [:] : arguments)
+            var result = try await connection.callTool(
+                info.name, arguments: arguments.objectValue == nil ? [:] : arguments, schema: info.inputSchema)
             result.text = ResultFit.isStructured(result.text)
                 ? ResultFit.fit(result.text, limit: Self.resultLimit) : ResultFit.fit(result.text, limit: Self.textLimit)
             return result

@@ -63,23 +63,47 @@ public struct SSEParser: Sendable {
     public mutating func finish() -> String? { feed("") }
 }
 
+/// What one attempt at a tool call came to.
+public enum MCPCallStep: Sendable {
+    case done(ToolResult)
+    /// The server wants answers before it goes on: its requests by name, and a
+    /// note of its own to hand back untouched with them.
+    case needsInput(requests: [String: JSONValue], state: String?)
+}
+
 public actor MCPClient {
-    public static let protocolVersion = "2025-06-18"
+    /// The protocol this client speaks when the server does: no session, and every request says who is asking.
+    public static let protocolVersion = "2026-07-28"
+    /// The protocol for servers that still open with a handshake.
+    public static let handshakeVersion = "2025-06-18"
 
     public let url: URL
     private let session: URLSession
+    private let answersForms: Bool
     private var sessionID: String?
     private var negotiatedVersion: String?
     private var nextID = 1
+
+    /// Which of the two ways of talking the server uses, once it has been asked.
+    private enum Era { case sessionless, handshake }
+    private var era: Era?
 
     /// What the server calls itself, known after the first request.
     public private(set) var serverName: String?
     /// The server's own notes on how to use its tools, when it gives any.
     public private(set) var instructions: String?
 
-    public init(url: URL, session: URLSession = .shared) {
+    /// `answersForms` says the app can put a server's question in front of the user,
+    /// which a server must know before it asks one.
+    public init(url: URL, session: URLSession = .shared, answersForms: Bool = false) {
         self.url = url
         self.session = session
+        self.answersForms = answersForms
+    }
+
+    private static var clientInfo: JSONValue {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return ["name": "Resident", "version": .string(version ?? "1.0")]
     }
 
     /// Lists every tool, following the server's paging.
@@ -91,20 +115,34 @@ public actor MCPClient {
             let result = try await request("tools/list", params: params, token: token)
             for tool in result["tools"]?.arrayValue ?? [] {
                 guard let name = tool["name"]?.stringValue else { continue }
+                let schema = tool["inputSchema"] ?? ["type": "object", "properties": [:]]
+                // A tool that marks its parameters for headers wrongly cannot be called as the protocol requires.
+                if era == .sessionless, MCPHeaders.parameters(in: schema) == nil { continue }
                 tools.append(
                     MCPToolInfo(
                         name: name, title: tool["title"]?.stringValue ?? tool["annotations"]?["title"]?.stringValue,
-                        description: tool["description"]?.stringValue ?? "",
-                        inputSchema: tool["inputSchema"] ?? ["type": "object", "properties": [:]]))
+                        description: tool["description"]?.stringValue ?? "", inputSchema: schema))
             }
             cursor = result["nextCursor"]?.stringValue
         } while cursor != nil && tools.count < 500
         return tools
     }
 
-    /// Calls a tool and returns what it said as text.
-    public func callTool(_ name: String, arguments: JSONValue, token: String?) async throws -> ToolResult {
-        let result = try await request("tools/call", params: ["name": .string(name), "arguments": arguments], token: token)
+    /// Calls a tool once. `schema` is the tool's own description of its parameters.
+    /// `answers` and `state` are for the second attempt, after the server asked for something.
+    public func callTool(
+        _ name: String, arguments: JSONValue, schema: JSONValue? = nil, answers: [String: JSONValue]? = nil, state: String? = nil,
+        token: String?
+    ) async throws -> MCPCallStep {
+        var params: [String: JSONValue] = ["name": .string(name), "arguments": arguments]
+        if let answers { params["inputResponses"] = .object(answers) }
+        if let state { params["requestState"] = .string(state) }
+        let result = try await request("tools/call", params: .object(params), token: token, name: name) {
+            MCPHeaders.headers(for: schema.flatMap(MCPHeaders.parameters(in:)) ?? [], arguments: arguments)
+        }
+        if result["resultType"]?.stringValue == "input_required" {
+            return .needsInput(requests: result["inputRequests"]?.objectValue ?? [:], state: result["requestState"]?.stringValue)
+        }
         var parts: [String] = []
         for item in result["content"]?.arrayValue ?? [] {
             switch item["type"]?.stringValue {
@@ -121,33 +159,67 @@ public actor MCPClient {
             parts.append(structured.jsonString)
         }
         let text = parts.joined(separator: "\n")
-        return ToolResult(text.isEmpty ? "(no output)" : text, isError: result["isError"]?.boolValue ?? false)
+        return .done(ToolResult(text.isEmpty ? "(no output)" : text, isError: result["isError"]?.boolValue ?? false))
     }
 
-    /// Sends a request, starting the session first if there is none. A session the
-    /// server has forgotten is started again once.
-    private func request(_ method: String, params: JSONValue, token: String?) async throws -> JSONValue {
-        for attempt in 0..<2 {
-            if negotiatedVersion == nil { try await initialize(token: token) }
-            do {
-                return try await send(method, params: params, token: token)
-            } catch SessionExpired.expired where attempt == 0 {
-                sessionID = nil
-                negotiatedVersion = nil
+    /// Sends a request the way this server takes them. A server with sessions has
+    /// one started first, and a session it has forgotten is started again once.
+    private func request(
+        _ method: String, params: JSONValue, token: String?, name: String? = nil,
+        parameterHeaders: () -> [(name: String, value: String)] = { [] }
+    ) async throws -> JSONValue {
+        do {
+            if era == nil { try await findEra(token: token) }
+            if era == .sessionless {
+                return try await send(method, params: params, token: token, sessionless: true, name: name, headers: parameterHeaders())
             }
+            for attempt in 0..<2 {
+                if negotiatedVersion == nil { try await initialize(token: token) }
+                do {
+                    return try await send(method, params: params, token: token)
+                } catch SessionExpired.expired where attempt == 0 {
+                    sessionID = nil
+                    negotiatedVersion = nil
+                }
+            }
+            throw MCPError.transport("The server keeps ending the session.")
+        } catch let failure as Failure {
+            throw failure.asError
         }
-        throw MCPError.transport("The server keeps ending the session.")
+    }
+
+    /// Asks the server which protocol it speaks. Every server on the newer one must
+    /// answer this, so anything but that answer means the older one.
+    private func findEra(token: String?) async throws {
+        do {
+            let result = try await send("server/discover", params: [:], token: token, sessionless: true, timeout: 20)
+            if result["supportedVersions"]?.arrayValue?.contains(.string(Self.protocolVersion)) == true {
+                let info = result["_meta"]?["io.modelcontextprotocol/serverInfo"]
+                serverName = info?["title"]?.stringValue ?? info?["name"]?.stringValue
+                instructions = result["instructions"]?.stringValue
+                era = .sessionless
+                return
+            }
+        } catch let error as MCPError {
+            // Refused for want of a sign-in says nothing about the protocol: ask again once signed in.
+            if case .unauthorized = error { throw error }
+        } catch Failure.refused(let status, let detail) where status >= 500 {
+            throw Failure.refused(status: status, detail: detail)
+        } catch Failure.refused {
+            // Not a request this server knows: an older one.
+        }
+        era = .handshake
     }
 
     private func initialize(token: String?) async throws {
         let result = try await send(
             "initialize",
             params: [
-                "protocolVersion": .string(Self.protocolVersion),
+                "protocolVersion": .string(Self.handshakeVersion),
                 "capabilities": [:],
-                "clientInfo": ["name": "Resident", "version": "0.1"],
+                "clientInfo": Self.clientInfo,
             ], token: token)
-        negotiatedVersion = result["protocolVersion"]?.stringValue ?? Self.protocolVersion
+        negotiatedVersion = result["protocolVersion"]?.stringValue ?? Self.handshakeVersion
         serverName = result["serverInfo"]?["title"]?.stringValue ?? result["serverInfo"]?["name"]?.stringValue
         instructions = result["instructions"]?.stringValue
         _ = try await send("notifications/initialized", params: nil, token: token, isNotification: true)
@@ -155,11 +227,37 @@ public actor MCPClient {
 
     private enum SessionExpired: Error { case expired }
 
+    /// A request that got no usable answer, before it is put in words for whoever asked.
+    private enum Failure: Error {
+        case unreachable(String)
+        case refused(status: Int, detail: String)
+
+        var asError: MCPError {
+            switch self {
+            case .unreachable(let reason): return .transport("Could not reach the server: \(reason)")
+            case .refused(let status, let detail):
+                return .transport("The server answered \(status). \(detail)".trimmingCharacters(in: .whitespaces))
+            }
+        }
+    }
+
     private func send(
-        _ method: String, params: JSONValue?, token: String?, isNotification: Bool = false
+        _ method: String, params: JSONValue?, token: String?, isNotification: Bool = false, sessionless: Bool = false,
+        name: String? = nil, headers: [(name: String, value: String)] = [], timeout: TimeInterval = 60
     ) async throws -> JSONValue {
         var message: [String: JSONValue] = ["jsonrpc": "2.0", "method": .string(method)]
-        if let params { message["params"] = params }
+        if sessionless {
+            // No handshake came first, so each request carries what one would have settled.
+            var fields = params?.objectValue ?? [:]
+            fields["_meta"] = [
+                "io.modelcontextprotocol/protocolVersion": .string(Self.protocolVersion),
+                "io.modelcontextprotocol/clientInfo": Self.clientInfo,
+                "io.modelcontextprotocol/clientCapabilities": answersForms ? ["elicitation": ["form": [:]]] : [:],
+            ]
+            message["params"] = .object(fields)
+        } else if let params {
+            message["params"] = params
+        }
         let id = nextID
         if !isNotification {
             message["id"] = .int(id)
@@ -168,20 +266,30 @@ public actor MCPClient {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 60
+        request.timeoutInterval = timeout
         request.httpBody = Data(JSONValue.object(message).jsonString.utf8)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if let sessionID { request.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id") }
-        if let negotiatedVersion { request.setValue(negotiatedVersion, forHTTPHeaderField: "MCP-Protocol-Version") }
+        if sessionless {
+            request.setValue(Self.protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version")
+            request.setValue(method, forHTTPHeaderField: "Mcp-Method")
+            if let name { request.setValue(MCPHeaders.encoded(name), forHTTPHeaderField: "Mcp-Name") }
+            for header in headers { request.setValue(header.value, forHTTPHeaderField: header.name) }
+            // A server that writes to the user, as one asking for approval does, can then use their language.
+            let languages = Locale.preferredLanguages.prefix(3)
+            if !languages.isEmpty { request.setValue(languages.joined(separator: ", "), forHTTPHeaderField: "Accept-Language") }
+        } else {
+            if let sessionID { request.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id") }
+            if let negotiatedVersion { request.setValue(negotiatedVersion, forHTTPHeaderField: "MCP-Protocol-Version") }
+        }
 
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
             (bytes, response) = try await session.bytes(for: request)
         } catch {
-            throw MCPError.transport("Could not reach the server: \(error.localizedDescription)")
+            throw Failure.unreachable(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else {
             throw MCPError.transport("The server did not answer over HTTP.")
@@ -189,7 +297,7 @@ public actor MCPClient {
         if http.statusCode == 401 {
             throw MCPError.unauthorized(challenge: http.value(forHTTPHeaderField: "WWW-Authenticate"))
         }
-        if http.statusCode == 404, sessionID != nil { throw SessionExpired.expired }
+        if http.statusCode == 404, sessionID != nil, !sessionless { throw SessionExpired.expired }
         guard (200..<300).contains(http.statusCode) else {
             let body = String(decoding: try await Self.collect(bytes, limit: 2000), as: UTF8.self)
             // Google refuses with a status and a header and still sends the answer as the
@@ -201,9 +309,9 @@ public actor MCPClient {
                 ?? (parsed?["result"] != nil || body.contains("\"result\"")
                     ? "It gave no reason. The account or the app may not be allowed to use this service."
                     : body.prefix(200).description)
-            throw MCPError.transport("The server answered \(http.statusCode). \(detail)".trimmingCharacters(in: .whitespaces))
+            throw Failure.refused(status: http.statusCode, detail: detail)
         }
-        if let newSession = http.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionID = newSession }
+        if !sessionless, let newSession = http.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionID = newSession }
         if isNotification { return .null }
 
         let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""

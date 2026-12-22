@@ -78,7 +78,7 @@ The full detail, part by part with the file to read for each, is in [docs/HARNES
 ## ✨ What it can do
 
 - **Run models on the device.** A curated list with a fit check for your phone, or any MLX model from a Hugging Face link.
-- **Use your services.** Add any MCP server by address, or pick from the suggested list: GitHub, Linear, Notion, Atlassian, Sentry, Hugging Face and DeepWiki. Sign-in happens in the system browser, and tokens stay in the Keychain.
+- **Use your services.** Add any MCP server by address, or pick from the suggested list: GitHub, Linear, Notion, Atlassian, Sentry, Hugging Face, DeepWiki, Gmail and Google Calendar. Sign-in happens in the system browser, and tokens stay in the Keychain.
 - **Work with your phone.** Calendar and Reminders, read and written on the device.
 - **Work on files.** The tools a coding agent has (list, search, read, edit, write) on the app's folder in the Files app: put files in, take out what the model wrote. With GitHub connected, the model can clone a repository into it, change the code and open a pull request.
 - **Search and read the web.** Search and page reading run on the phone, with no account or key.
@@ -163,8 +163,8 @@ Resident is young, and it is honest about its limits.
 
 - **Built and tuned on an iPhone Duo.** Other recent iPhones should work with the smaller models; the fit check will tell you.
 - **Background runs are slower.** iOS gives an app off screen much less GPU time, and Shortcuts stops waiting for one action after a few minutes. *Wait for Resident* exists to carry a long job across that limit.
-- **Gmail and Google Calendar are waiting on Google.** Its hosted servers only answer accounts in a developer preview. Calendars from a Google account added in iOS Settings already work through the on-device Calendar tools.
-- **MCP covers tools only**, over the web. No resources, prompts or servers that need a local process.
+- **Gmail and Google Calendar need a Google client ID of your own.** Google does not let an app register itself, so you make one in Google Cloud and paste it in. Google then asks you before the model sends mail, invites people or deletes an event.
+- **MCP covers tools, and the questions a server asks before it acts**, over the web. No resources, prompts or servers that need a local process.
 
 ## 🏆 Contributing
 

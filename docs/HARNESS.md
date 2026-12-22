@@ -116,6 +116,26 @@ being built, and the two packages keep that name (`HarnessKit`, `HarnessMLX`).
   `HarnessKit` checks a server from the command line, and
   `node tools/mock-mcp-server.mjs` is a local server with sign-in to try the
   flow without an account.
+- **Two protocols, and questions from a server** (`MCPClient.swift`,
+  `MCPQuestion.swift`, `ApprovalView.swift`): the first request to a server
+  asks which protocol it speaks (`server/discover`). A server on 2026-07-28
+  gets no handshake and no session: every request names the protocol, the app
+  and what the app can do, in its body and again in headers
+  (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-…` for
+  the parameters a tool marks). Any other answer means an older server, which
+  gets the handshake as before (2025-06-18). On the newer protocol a tool call
+  can come back asking for the user's answer first, as Google's servers do
+  before they send mail, invite people or delete. The app shows the server's
+  message and its choices in a sheet, then makes the call again with the
+  answer and the server's own note, unchanged. One question with fixed answers
+  is a list of buttons; anything else is a form of text, number, switch and
+  pick-list fields. The model never sees the question and cannot answer it: it
+  gets the result, and after a refusal a line telling it not to try again
+  another way. With the app off screen, as in a shortcut, nothing is asked and
+  the model is told the user has to open the app. `-demoApproval choice|form`
+  shows a sample of each, and the mock server's second address,
+  `http://localhost:8765/ask`, is a server on the newer protocol that asks
+  before it sends; `-answerApproval <n>` gives its nth answer for you.
 - **Connectors opened on demand**: connector tools are never declared up
   front. The model sees one line
   per connector (its purpose and its first ten tool names) and a
@@ -132,11 +152,16 @@ being built, and the two packages keep that name (`HarnessKit`, `HarnessMLX`).
   already declared says so, and to call the tool by its own name. Only a
   skill's steps bring in the tools they name: a file or a page that names a
   tool is something to read, not a request for it.
-- **Gmail and Google Calendar**: Google hosts MCP servers for both, but they
-  answer only projects enrolled in its Workspace developer preview, so the two
-  are defined in `ConnectorsView.swift` and left off the suggested list.
-  Calendars from a Google account added in iOS Settings already appear through
-  the built-in Calendar connector with no setup.
+- **Gmail and Google Calendar**: on the suggested list, against Google's
+  hosted servers. Google does not let an app register itself, so the client ID
+  comes from `Config/Local.xcconfig` or from Advanced: an iOS client for the
+  app's bundle ID, made with "Use this client for an AI-powered agent" ticked,
+  in a project with the Gmail and Calendar MCP services switched on. The
+  permissions asked for are the fewest the switched-on tools need, so the
+  tools for labels, filters and the trash stay off. Sign-in and a real
+  approval have not yet been run against a Google account. Calendars from a
+  Google account added in iOS Settings still appear through the built-in
+  Calendar connector with no setup.
 - **Skills** (`Skill.swift`, `SkillsView.swift`): instructions for one kind of
   task. The prompt carries one line per skill (name and when to use it); the
   `use_skill` tool loads the steps only when a task matches. Four ship with
