@@ -129,7 +129,10 @@ public struct Agent: Sendable {
             try Task.checkCancellation()
             let outOfTime = step > 1 && deadline.map { Date() >= $0 } ?? false
             let isLastStep = step >= stepLimit || outOfTime || answerWithoutTools
-            var stepMessages = ContextBudget.fit(Self.wireTranscript(transcript), budgetTokens: contextBudgetTokens)
+            // The tools on offer are read by the model with every step, so they take room the chat cannot have.
+            let declaredNow = answerWithoutTools ? [] : alwaysDeclared + shelf.loadedSpecs
+            let room = max(ContextBudget.leastRoom, contextBudgetTokens - ContextBudget.estimateTokens(declaredNow))
+            var stepMessages = ContextBudget.fit(Self.wireTranscript(transcript), budgetTokens: room)
             if let usageNotes, stepMessages.first?.role == .system { stepMessages[0].text += "\n\n" + usageNotes }
             // Stopped by the count of steps while it was still at work, and not by the clock.
             let cutShort = isLastStep && !outOfTime && stepMessages.last?.role == .tool
@@ -146,7 +149,7 @@ public struct Agent: Sendable {
             // only if the model, told it has no calls left, makes one anyway.
             var generation = GenerationRequest(
                 messages: stepMessages,
-                tools: answerWithoutTools ? [] : alwaysDeclared + shelf.loadedSpecs,
+                tools: declaredNow,
                 callableTools: answerWithoutTools ? [] : ownSpecs + shelf.loadedSpecs,
                 options: stepOptions)
             generation.plainInstructions = plainInstructions
@@ -405,10 +408,23 @@ public enum ContextBudget {
         return total
     }
 
+    /// What the definitions of the tools on offer cost: the model reads them with every step.
+    public static func estimateTokens(_ tools: [ToolSpec]) -> Int {
+        tools.reduce(0) { $0 + estimateTokens($1.name) + estimateTokens($1.description) + estimateTokens($1.parameters.jsonString) + 8 }
+    }
+
+    /// The least room a chat is given, however many tools are on offer.
+    public static let leastRoom = 1024
+
+    /// Sizes, in characters, that the results of the turn in progress are made when it no longer fits, tried in turn.
+    static let earlierResultCharacters = [600, 200]
+
     /// Returns a transcript that fits the budget. Old tool results are shortened
     /// first because they are the bulkiest and least useful once answered; whole
-    /// old turns are dropped only if that is not enough. The system prompt and
-    /// the latest user turn always survive.
+    /// old turns are dropped only if that is not enough. Last, the turn in
+    /// progress gives up room: the results of its earlier steps are shortened,
+    /// and those of its latest step are kept whole. The system prompt and the
+    /// latest user turn always survive.
     public static func fit(_ messages: [Message], budgetTokens: Int) -> [Message] {
         func total(_ list: [Message]) -> Int { list.reduce(0) { $0 + estimateTokens($1) } }
         guard total(messages) > budgetTokens else { return messages }
@@ -435,6 +451,25 @@ public enum ContextBudget {
             if removed == 0 { break }
             let newLastUser = result.lastIndex { $0.role == .user } ?? 0
             if firstKept >= newLastUser { break }
+        }
+        if total(result) <= budgetTokens { return result }
+
+        // Only the turn in progress is left, and a long chain of calls has filled it. The results
+        // of the step just taken are what the model is about to read, so they stay whole. Those
+        // before it have been read and acted on: they are shortened, all of them at once, so the
+        // start of the prompt changes once and not again at every step that follows.
+        let turnStart = result.lastIndex { $0.role == .user } ?? 0
+        let latestStep = result.lastIndex { $0.role == .assistant } ?? result.endIndex
+        for limit in earlierResultCharacters {
+            for index in result.indices
+            where index > turnStart && index < latestStep && result[index].role == .tool && result[index].text.count > limit + 80 {
+                let text = result[index].text
+                result[index].text =
+                    ResultFit.isStructured(text)
+                    ? ResultFit.fit(text, limit: limit)
+                    : String(text.prefix(limit)) + "\n[Earlier result shortened to make room for later steps.]"
+            }
+            if total(result) <= budgetTokens { break }
         }
         return result
     }

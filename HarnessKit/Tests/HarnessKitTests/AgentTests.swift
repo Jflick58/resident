@@ -454,3 +454,114 @@ extension Array where Element == AgentEvent {
         #expect(events.assistantMessages.first?.reasoning == "thinking aloud")
     }
 }
+
+@Suite struct TurnInProgressBudgetTests {
+    private func tokens(_ list: [Message]) -> Int { list.reduce(0) { $0 + ContextBudget.estimateTokens($1) } }
+
+    /// One turn of `steps` calls, each answered with `characters` of plain text.
+    private func chain(steps: Int, characters: Int) -> [Message] {
+        var messages: [Message] = [.system("s"), .user("find it")]
+        for step in 0..<steps {
+            let call = ToolCall(id: "\(step)", name: "read", arguments: ["page": .string("\(step)")])
+            messages.append(.assistant("", toolCalls: [call]))
+            messages.append(.tool("step \(step) " + String(repeating: "a", count: characters), call: call))
+        }
+        return messages
+    }
+
+    @Test func aLongChainGivesUpItsEarlierResultsAndKeepsTheLatest() {
+        let messages = chain(steps: 6, characters: 6000)
+        let fitted = ContextBudget.fit(messages, budgetTokens: 4000)
+        #expect(fitted.count == messages.count)
+        #expect(tokens(fitted) <= 4000)
+        // The result the model has not answered yet is whole.
+        #expect(fitted.last?.text == messages.last?.text)
+        for index in stride(from: 3, to: fitted.count - 1, by: 2) {
+            #expect(fitted[index].text.count < 700)
+            #expect(fitted[index].text.hasPrefix("step \((index - 3) / 2) "))
+            #expect(fitted[index].text.contains("shortened"))
+        }
+        // The calls themselves are untouched: the model can see what it already did.
+        #expect(fitted.map(\.toolCalls) == messages.map(\.toolCalls))
+    }
+
+    @Test func aChainThatFitsIsLeftAlone() {
+        let messages = chain(steps: 3, characters: 2000)
+        #expect(ContextBudget.fit(messages, budgetTokens: 4000) == messages)
+    }
+
+    @Test func earlierTurnsGoBeforeTheTurnInProgressIsTouched() {
+        let old = ToolCall(id: "old", name: "read", arguments: [:])
+        var messages: [Message] = [
+            .system("s"), .user("before"), .assistant("", toolCalls: [old]),
+            .tool(String(repeating: "b", count: 6000), call: old), .assistant("done"),
+        ]
+        messages += chain(steps: 2, characters: 6000).dropFirst()
+        let fitted = ContextBudget.fit(messages, budgetTokens: 3400)
+        #expect(tokens(fitted) <= 3400)
+        // Both results of the turn in progress are whole; the room came from the turn before it.
+        #expect(fitted.filter { $0.role == .tool && $0.text.count > 6000 }.count == 2)
+    }
+
+    @Test func theSameChainIsShortenedTheSameWayAtTheNextStep() {
+        // What was shortened at one step reads the same at the next, so a model on the device
+        // does not read the start of the turn again.
+        let five = ContextBudget.fit(chain(steps: 5, characters: 6000), budgetTokens: 4000)
+        let six = ContextBudget.fit(chain(steps: 6, characters: 6000), budgetTokens: 4000)
+        #expect(six.prefix(9).map(\.text) == five.prefix(9).map(\.text))
+        #expect(five[3].text.count < 700)
+    }
+
+    @Test func aListKeepsWhatIdentifiesItsItems() {
+        let items = (0..<12).map { "{\"id\":\"doc-\($0)\",\"body\":\"\(String(repeating: "x", count: 500))\"}" }.joined(separator: ",")
+        let call = ToolCall(id: "0", name: "search", arguments: [:])
+        var messages: [Message] = [.system("s"), .user("find it"), .assistant("", toolCalls: [call]), .tool("[\(items)]", call: call)]
+        messages += chain(steps: 2, characters: 6000).dropFirst(2)
+        let fitted = ContextBudget.fit(messages, budgetTokens: 2500)
+        #expect(fitted[3].text.count < 700)
+        #expect(fitted[3].text.contains("doc-0"))
+    }
+
+    @Test func everyStepOfALongChainFitsTheRoomLeftByTheTools() async throws {
+        struct PageTool: Tool {
+            var spec: ToolSpec {
+                ToolSpec(name: "page", description: String(repeating: "Reads a page. ", count: 100), parameters: ["type": "object"])
+            }
+            func call(_ arguments: JSONValue) async -> ToolResult {
+                let number = arguments["number"]?.stringValue ?? "?"
+                return ToolResult("page \(number) " + String(repeating: "p", count: 5000))
+            }
+        }
+        var requests: [GenerationRequest] = []
+        let provider = ScriptedProvider { request in
+            requests.append(request)
+            let read = request.messages.filter { $0.role == .tool }.count
+            return read < 6
+                ? .init(toolCalls: [ToolCall(id: "c\(read)", name: "page", arguments: ["number": .string("\(read)")])])
+                : .init(text: "Read six pages.")
+        }
+        let agent = Agent(provider: provider, tools: [PageTool()], contextBudgetTokens: 5000)
+        let events = try await collect(agent.run(messages: [.system("s"), .user("read them all")]))
+        #expect(events.stop == .stop)
+        #expect(requests.count == 7)
+        let toolTokens = ContextBudget.estimateTokens([PageTool().spec])
+        #expect(toolTokens > 300)
+        for request in requests {
+            #expect(tokens(request.messages) <= 5000 - toolTokens)
+        }
+        // At the last step all six calls are still there, the sixth page whole and the first one short.
+        let last = try #require(requests.last).messages.filter { $0.role == .tool }
+        #expect(last.count == 6)
+        #expect(last[5].text.count > 5000)
+        #expect(last[0].text.count < 700 && last[0].text.hasPrefix("page 0 "))
+        // The chat keeps every result whole: only what the model is sent is shortened.
+        let kept = events.compactMap { event -> Message? in if case .toolFinished(let message) = event { return message } else { return nil } }
+        #expect(kept.count == 6 && kept.allSatisfy { $0.text.count > 5000 })
+    }
+
+    @Test func toolsOnOfferTakeRoomFromTheChat() {
+        let spec = ToolSpec(name: "read", description: String(repeating: "d", count: 400), parameters: ["type": "object"])
+        #expect(ContextBudget.estimateTokens([spec, spec]) > 200)
+        #expect(ContextBudget.estimateTokens([ToolSpec]()) == 0)
+    }
+}
