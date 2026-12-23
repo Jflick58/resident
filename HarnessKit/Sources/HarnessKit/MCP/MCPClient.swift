@@ -203,8 +203,10 @@ public actor MCPClient {
         } catch let error as MCPError {
             // Refused for want of a sign-in says nothing about the protocol: ask again once signed in.
             if case .unauthorized = error { throw error }
-        } catch Failure.refused(let status, let detail) where status >= 500 {
-            throw Failure.refused(status: status, detail: detail)
+        } catch Failure.refused(let status, let detail, let answered) where status >= 500 || answered {
+            // A server in trouble, or one that knew the request and turned the caller away, has
+            // said nothing about being older: the refusal is the answer, and the next request asks again.
+            throw Failure.refused(status: status, detail: detail, answered: answered)
         } catch Failure.refused {
             // Not a request this server knows: an older one.
         }
@@ -230,12 +232,13 @@ public actor MCPClient {
     /// A request that got no usable answer, before it is put in words for whoever asked.
     private enum Failure: Error {
         case unreachable(String)
-        case refused(status: Int, detail: String)
+        /// `answered` is a refusal that still carried the answer: the server knew the request.
+        case refused(status: Int, detail: String, answered: Bool)
 
         var asError: MCPError {
             switch self {
             case .unreachable(let reason): return .transport("Could not reach the server: \(reason)")
-            case .refused(let status, let detail):
+            case .refused(let status, let detail, _):
                 return .transport("The server answered \(status). \(detail)".trimmingCharacters(in: .whitespaces))
             }
         }
@@ -302,14 +305,19 @@ public actor MCPClient {
             let body = String(decoding: try await Self.collect(bytes, limit: 2000), as: UTF8.self)
             // Google refuses with a status and a header and still sends the answer as the
             // body, so the body says why only when it is an error or not an answer at all.
+            // Its guide gives one cause for a refusal that carries an answer: the service is
+            // off in the project the client ID was made in.
             let parsed = JSONValue(jsonString: body)
+            let answered = parsed?["result"] != nil || body.contains("\"result\"")
             let detail =
                 parsed?["error"]?["message"]?.stringValue
                 ?? http.value(forHTTPHeaderField: "WWW-Authenticate")
-                ?? (parsed?["result"] != nil || body.contains("\"result\"")
-                    ? "It gave no reason. The account or the app may not be allowed to use this service."
-                    : body.prefix(200).description)
-            throw Failure.refused(status: http.statusCode, detail: detail)
+                ?? (answered && url.host?.hasSuffix(".googleapis.com") == true
+                    ? "This service is not switched on in the Google Cloud project the client ID belongs to. Enable \(url.host ?? "it") there, then try again."
+                    : answered
+                        ? "It gave no reason. The account or the app may not be allowed to use this service."
+                        : body.prefix(200).description)
+            throw Failure.refused(status: http.statusCode, detail: detail, answered: answered)
         }
         if !sessionless, let newSession = http.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionID = newSession }
         if isNotification { return .null }

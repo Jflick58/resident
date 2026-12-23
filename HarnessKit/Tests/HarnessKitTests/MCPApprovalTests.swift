@@ -14,6 +14,10 @@ private final class ApprovalServer: @unchecked Sendable {
         var body: JSONValue
     }
 
+    /// Google's way of saying its service is off in the caller's project: once signed in,
+    /// every request is refused, with the answer it would have given as the body.
+    var refusesTheSignedIn = false
+
     private let lock = NSLock()
     private var requests: [Seen] = []
     var seen: [Seen] { lock.withLock { requests } }
@@ -28,7 +32,10 @@ private final class ApprovalServer: @unchecked Sendable {
         let method = message["method"]?.stringValue ?? ""
         let id = message["id"] ?? .null
         lock.withLock { requests.append(Seen(method: method, headers: request.allHTTPHeaderFields ?? [:], body: message)) }
-        func result(_ value: JSONValue) -> (Int, [String: String], Data) { json(["jsonrpc": "2.0", "id": id, "result": value]) }
+        func result(_ value: JSONValue) -> (Int, [String: String], Data) {
+            let signedIn = request.value(forHTTPHeaderField: "Authorization") != nil
+            return json(["jsonrpc": "2.0", "id": id, "result": value], status: refusesTheSignedIn && signedIn ? 403 : 200)
+        }
         func refuse(_ code: Int, _ text: String) -> (Int, [String: String], Data) {
             json(["jsonrpc": "2.0", "id": id, "error": ["code": .int(code), "message": .string(text)]], status: 400)
         }
@@ -244,6 +251,23 @@ private final class Asked: @unchecked Sendable {
             try await connection.callTool("create_event", arguments: event)
         }
         #expect(server.seen("tools/call").first?.body["params"]?["_meta"]?["io.modelcontextprotocol/clientCapabilities"] == [:])
+    }
+
+    @Test func aGoogleServiceThatIsOffSaysWhereToSwitchItOn() async throws {
+        let server = ApprovalServer()
+        server.refusesTheSignedIn = true
+        let google = MCPClient(url: URL(string: "https://calendarmcp.googleapis.com/mcp/v1")!, session: ApprovalProtocol.session(server))
+        let refusal = await #expect(throws: MCPError.self) { _ = try await google.listTools(token: "signed-in") }
+        #expect(refusal?.localizedDescription.contains("403") == true)
+        #expect(refusal?.localizedDescription.contains("Enable calendarmcp.googleapis.com") == true)
+
+        // Signed out, the same server lists its tools, as Google's do.
+        #expect(try await google.listTools(token: nil).count == 2)
+
+        // Anyone else's refusal is not given Google's reason.
+        let other = MCPClient(url: calendarURL, session: ApprovalProtocol.session(server))
+        let plain = await #expect(throws: MCPError.self) { _ = try await other.listTools(token: "signed-in") }
+        #expect(plain?.localizedDescription.contains("It gave no reason") == true)
     }
 
     @Test func readsEveryKindOfFormTheProtocolAllows() throws {
