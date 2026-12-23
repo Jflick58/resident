@@ -160,7 +160,12 @@ being built, and the two packages keep that name (`HarnessKit`, `HarnessMLX`).
   permissions asked for are the fewest the switched-on tools need, so the
   tools for labels, filters and the trash stay off. Sign-in, listing,
   reading mail and an approval before sending have all run against a real
-  Gmail account on a phone; Google Calendar has not been tried. A 403 that carries the tool list means the
+  Gmail account on a phone; Google Calendar has not been tried. Google Drive
+  and Google Docs are on the list too and have not been signed in to: Drive
+  finds a document, reads it as plain text and makes new ones, and may change
+  only the files it made; Docs reads a document as its full structure and
+  edits one by ID, with an edit format that is likely too much for a small
+  model beyond replacing text. A 403 that carries the tool list means the
   MCP service is off in the project the client ID was made in, and the app
   says so. Calendars from a
   Google account added in iOS Settings still appear through the built-in

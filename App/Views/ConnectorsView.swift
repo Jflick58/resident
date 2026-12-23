@@ -60,6 +60,20 @@ struct SuggestedConnector: Identifiable {
                 "https://www.googleapis.com/auth/calendar.events.readonly", "https://www.googleapis.com/auth/calendar.events",
             ],
             onlyTools: ["list_events", "create_event", "update_event", "delete_event", "suggest_time"]),
+        // Drive is how a document is found, read as plain text and made. It may read every file,
+        // and change only the ones it made.
+        SuggestedConnector(
+            name: "Google Drive", url: "https://drivemcp.googleapis.com/mcp/v1", detail: "Find, read and create documents and files", symbol: "folder",
+            clientIDHint: "Google Drive " + googleHint, builtInKeys: ("GoogleClientID", nil),
+            scopes: ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"],
+            onlyTools: ["search_files", "list_recent_files", "read_file_content", "create_file"]),
+        // Docs has two tools and neither finds a document: it reads one as its full structure and
+        // edits one, given the ID that Drive's search returns.
+        SuggestedConnector(
+            name: "Google Docs", url: "https://docsmcp.googleapis.com/mcp/v1", detail: "Edit a document you already have", symbol: "doc.text",
+            clientIDHint: "Google Docs " + googleHint, builtInKeys: ("GoogleClientID", nil),
+            scopes: ["https://www.googleapis.com/auth/documents"],
+            onlyTools: ["read_doc", "update_doc"]),
     ]
 }
 
