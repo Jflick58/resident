@@ -158,9 +158,9 @@ being built, and the two packages keep that name (`HarnessKit`, `HarnessMLX`).
   app's bundle ID, made with "Use this client for an AI-powered agent" ticked,
   in a project with the Gmail and Calendar MCP services switched on. The
   permissions asked for are the fewest the switched-on tools need, so the
-  tools for labels, filters and the trash stay off. Sign-in, listing and
-  reading mail have run against a real Gmail account on a phone; an approval
-  from Google itself has not yet. A 403 that carries the tool list means the
+  tools for labels, filters and the trash stay off. Sign-in, listing,
+  reading mail and an approval before sending have all run against a real
+  Gmail account on a phone; Google Calendar has not been tried. A 403 that carries the tool list means the
   MCP service is off in the project the client ID was made in, and the app
   says so. Calendars from a
   Google account added in iOS Settings still appear through the built-in
