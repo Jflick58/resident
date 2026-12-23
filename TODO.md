@@ -11,5 +11,6 @@
       `com.jflick.resident` and tick **Use this client for an AI-powered
       agent**. Put its ID in `Config/Local.xcconfig` as `GOOGLE_CLIENT_ID`,
       or paste it under Advanced in Settings > Connectors > Add Connector,
-      then tap Gmail or Google Calendar. Sign-in and an approval against
-      Google are untested until this exists.
+      then tap Gmail or Google Calendar. The services have to be on in the
+      project the client ID was made in: the digits before its dash are that
+      project's number.
