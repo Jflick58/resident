@@ -47,13 +47,14 @@ struct RootView: View {
                     Color.clear
                 }
             }
+            // The model is the screen's title, and the title's own menu chooses another. A view of the
+            // app's placed in the middle of the bar has gone missing on a phone after moving between chats.
+            .navigationTitle(app.name(of: app.library.selected))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarTitleMenu { ModelChoices(showModels: { sheet = .models }) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Chats", systemImage: "sidebar.left") { sheet = .chats }
-                }
-                ToolbarItem(placement: .principal) {
-                    ModelMenu(showModels: { sheet = .models })
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { sheet = .settings }
@@ -126,7 +127,7 @@ struct RootView: View {
 #if DEBUG
     extension RootView {
         /// Launch arguments for driving the app from the command line while developing:
-        /// `-openSheet models|chats|settings|presets|hub|presetEditor|connectors|addConnector|connectorDetail`, `-hubLink <link>`, `-addServer "Name|url|model"`, `-openLatestChat YES` (with `-openAtEnd YES`, at its last message), `-continueTurn YES`, `-addConnector <url>`, `-installRepo owner/name`, `-demoPrompt "text"` and `-demoHour <0-23>` (the hour an empty chat greets you for).
+        /// `-openSheet models|chats|settings|presets|hub|presetEditor|connectors|addConnector|connectorDetail`, `-hubLink <link>`, `-addServer "Name|url|model"`, `-openLatestChat YES` (with `-openAtEnd YES`, at its last message), `-thenNewChat <seconds>` (what the New Chat button does, that long after launch), `-continueTurn YES`, `-addConnector <url>`, `-installRepo owner/name`, `-demoPrompt "text"` and `-demoHour <0-23>` (the hour an empty chat greets you for).
         fileprivate func applyLaunchArguments() {
             let defaults = UserDefaults.standard
             if let name = defaults.string(forKey: "openSheet") { sheet = Sheet(rawValue: name) }
@@ -162,6 +163,15 @@ struct RootView: View {
             // -openLatestChat YES
             if defaults.bool(forKey: "openLatestChat"), let latest = app.conversations.first(where: { !$0.isEmpty }) {
                 currentID = latest.id
+            }
+            // -thenNewChat <seconds>: after that long, what the New Chat button does, for a picture of
+            // the screen after moving from a chat to a new one.
+            let untilNew = defaults.double(forKey: "thenNewChat")
+            if untilNew > 0 {
+                Task {
+                    try? await Task.sleep(for: .seconds(untilNew))
+                    currentID = app.newConversation()
+                }
             }
             // -continueTurn YES: carry on with the open chat's unfinished turn.
             if defaults.bool(forKey: "continueTurn"), let currentID, let chat = app.chatModel(for: currentID) {
@@ -250,37 +260,27 @@ struct RootView: View {
 #endif
 
 /// The title of the chat screen: which model is answering, and a way to switch.
-struct ModelMenu: View {
+/// What the title's menu offers: each model that can answer, and the way to the rest.
+struct ModelChoices: View {
     @Environment(AppModel.self) private var app
     var showModels: () -> Void
 
     var body: some View {
-        Menu {
-            Picker("Model", selection: Binding(get: { app.library.selected }, set: { if let ref = $0 { app.select(ref) } })) {
-                ForEach(app.library.installed) { model in
-                    Label(model.name, systemImage: "iphone").tag(ModelRef?.some(.local(model.repo)))
-                }
-                ForEach(app.library.endpoints) { endpoint in
-                    Label(endpoint.name, systemImage: "network").tag(ModelRef?.some(.remote(endpoint.id)))
-                }
-                if app.appleModelIssue == nil {
-                    Label("Apple Intelligence", systemImage: "apple.intelligence").tag(ModelRef?.some(.apple))
-                }
-                if app.isSimulator {
-                    Label("Demo Model", systemImage: "theatermasks").tag(ModelRef?.some(.demo))
-                }
+        Picker("Model", selection: Binding(get: { app.library.selected }, set: { if let ref = $0 { app.select(ref) } })) {
+            ForEach(app.library.installed) { model in
+                Label(model.name, systemImage: "iphone").tag(ModelRef?.some(.local(model.repo)))
             }
-            Divider()
-            Button("Manage Models…", systemImage: "square.and.arrow.down", action: showModels)
-        } label: {
-            HStack(spacing: 4) {
-                Text(app.name(of: app.library.selected))
-                    .font(.headline)
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+            ForEach(app.library.endpoints) { endpoint in
+                Label(endpoint.name, systemImage: "network").tag(ModelRef?.some(.remote(endpoint.id)))
             }
-            .foregroundStyle(.primary)
+            if app.appleModelIssue == nil {
+                Label("Apple Intelligence", systemImage: "apple.intelligence").tag(ModelRef?.some(.apple))
+            }
+            if app.isSimulator {
+                Label("Demo Model", systemImage: "theatermasks").tag(ModelRef?.some(.demo))
+            }
         }
+        Divider()
+        Button("Manage Models…", systemImage: "square.and.arrow.down", action: showModels)
     }
 }
