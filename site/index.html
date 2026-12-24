@@ -314,13 +314,33 @@ questions:
     </div>
   </div>
 
+  <h3 class="group">What we measured</h3>
+  <dl class="figures">
+    <div>
+      <dt>382 of 398</dt>
+      <dd>test cases passed by LFM3 1.7B on its last full run</dd>
+    </div>
+    <div>
+      <dt>Under 3,000</dt>
+      <dd>tokens to work with Linear’s 27 tools, against 13,000 with every tool declared</dd>
+    </div>
+    <div>
+      <dt>36 tool calls</dt>
+      <dd>in 8 minutes of web research and code, by LFM3 1.7B on an iPhone Duo</dd>
+    </div>
+    <div>
+      <dt>1.7 GB</dt>
+      <dd>of memory held by the app during that run</dd>
+    </div>
+  </dl>
   <div class="evidence">
     <p>
       <strong>How this is checked.</strong> A
       <a href="https://github.com/jflick58/resident/tree/main/evals">public test suite</a> runs any model through the same
       harness as the app. The services in it are simulated and its pull request cases use one small
-      made-up repository, so it tests the model and the harness. On its last full run, LFM3 1.7B
-      passed 382 of 398 cases.
+      made-up repository, so it tests the model and the harness. The
+      <a href="https://github.com/jflick58/resident#-what-we-measured">full results</a> are in the
+      repository, with the command that reruns them.
     </p>
   </div>
 
@@ -348,6 +368,23 @@ questions:
       with the wrong arguments comes back with the ones it needed, and a wrong file path with the
       right one. The model reads the correction and carries on. For models that write tool calls as
       JSON, a grammar on the decoder rules out a malformed call altogether.
+    </p>
+  </details>
+  <details>
+    <summary>When a tool fails</summary>
+    <p>
+      A failed call does not end the task. The model gets a sentence saying what went wrong and what
+      to do next, and carries on. Every tool has a time limit, so a slow page or a slow server
+      cannot hang a task. A sign-in that has run out is renewed without the model, and if that
+      fails it tells you where to sign in again.
+    </p>
+  </details>
+  <details>
+    <summary>A sandbox for the code it runs</summary>
+    <p>
+      The model’s code runs in a JavaScript engine with nothing attached: no network, no files and
+      no way into the rest of the app. Each run starts fresh, so nothing carries over from one to
+      the next, and a run that goes past five seconds is answered with an error.
     </p>
   </details>
   <details>

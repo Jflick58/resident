@@ -126,7 +126,7 @@ struct RootView: View {
 #if DEBUG
     extension RootView {
         /// Launch arguments for driving the app from the command line while developing:
-        /// `-openSheet models|chats|settings|presets|hub|presetEditor|connectors|addConnector|connectorDetail`, `-hubLink <link>`, `-addServer "Name|url|model"`, `-openLatestChat YES` (with `-openAtEnd YES`, at its last message), `-continueTurn YES`, `-addConnector <url>`, `-installRepo owner/name`, `-demoPrompt "text"` and `-demoHour <0-23>` (the hour an empty chat greets you for).
+        /// `-openSheet models|chats|settings|presets|hub|presetEditor|connectors|addConnector|connectorDetail`, `-hubLink <link>`, `-addServer "Name|url|model"`, `-openLatestChat YES` (with `-openAtEnd YES`, at its last message), `-continueTurn YES`, `-addConnector <url>`, `-installRepo owner/name`, `-demoPrompt "text"`, `-measure YES` (battery, memory and heat every 15 seconds, to measure-log.txt) and `-demoHour <0-23>` (the hour an empty chat greets you for).
         fileprivate func applyLaunchArguments() {
             let defaults = UserDefaults.standard
             if let name = defaults.string(forKey: "openSheet") { sheet = Sheet(rawValue: name) }
@@ -172,6 +172,14 @@ struct RootView: View {
                 let model = app.library.installed.first(where: { $0.name.lowercased().contains(wanted) || $0.repo.lowercased().contains(wanted) })
             {
                 app.select(.local(model.repo))
+            }
+            // -measure YES: every 15 seconds the battery's level, the memory the app is charged with and
+            // how warm the phone is go to measure-log.txt beside the memory log, with whether a reply
+            // was being written. Numbers only. For saying what a long job costs a phone: the screen is
+            // kept on, as it is for someone watching the work.
+            if defaults.bool(forKey: "measure") {
+                let chat = currentID.flatMap { app.chatModel(for: $0) }
+                RunMeter.start { chat?.isRunning ?? false }
             }
             // -weightsKept held|shared|copied: how a mapped model's weights are kept, to measure one way
             // against another. There is no setting for it: without the argument they are held.
@@ -223,6 +231,77 @@ struct RootView: View {
                     chat.send(prompt)
                 }
             }
+        }
+    }
+#endif
+
+#if DEBUG
+    /// What a job costs the phone while it runs, for `-measure YES`.
+    @MainActor
+    enum RunMeter {
+        static func start(working: @escaping @MainActor () -> Bool) {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            UIApplication.shared.isIdleTimerDisabled = true
+            let file = URL.applicationSupportDirectory
+                .appendingPathComponent("Harness", isDirectory: true).appendingPathComponent("measure-log.txt")
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let stamp = DateFormatter()
+            stamp.dateFormat = "MM-dd HH:mm:ss"
+            Task { @MainActor in
+                // The job is over when it has worked and then sat idle for a minute. The screen goes
+                // back to locking itself then: nobody may be there to do it.
+                var worked = false
+                var idleSince: Date?
+                while !Task.isCancelled {
+                    let busy = working()
+                    if busy { worked = true; idleSince = nil } else if worked, idleSince == nil { idleSince = Date() }
+                    let over = idleSince.map { Date().timeIntervalSince($0) >= 60 } ?? false
+                    let device = UIDevice.current
+                    let power =
+                        switch device.batteryState {
+                        case .unplugged: "on battery"
+                        case .charging: "charging"
+                        case .full: "full"
+                        default: "unknown"
+                        }
+                    let heat =
+                        switch ProcessInfo.processInfo.thermalState {
+                        case .nominal: "nominal"
+                        case .fair: "fair"
+                        case .serious: "serious"
+                        case .critical: "critical"
+                        @unknown default: "unknown"
+                        }
+                    let line =
+                        "\(stamp.string(from: Date())) battery \(Int((device.batteryLevel * 100).rounded()))% \(power), "
+                        + "app memory \(footprint()) MB, heat \(heat), \(busy ? "working" : over ? "over" : "idle"), "
+                        + "low power \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off")\n"
+                    if let handle = try? FileHandle(forWritingTo: file) {
+                        _ = try? handle.seekToEnd()
+                        try? handle.write(contentsOf: Data(line.utf8))
+                        try? handle.close()
+                    } else {
+                        try? Data(line.utf8).write(to: file)
+                    }
+                    if over {
+                        UIApplication.shared.isIdleTimerDisabled = false
+                        return
+                    }
+                    try? await Task.sleep(for: .seconds(15))
+                }
+            }
+        }
+
+        /// The memory iOS counts against the app, in megabytes.
+        private static func footprint() -> Int {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+            let result = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+                }
+            }
+            return result == KERN_SUCCESS ? Int(info.phys_footprint >> 20) : 0
         }
     }
 #endif
