@@ -372,11 +372,45 @@ struct RecordingProvider: ModelProvider {
     }
 }
 
+/// How big each prompt of a case was, by the harness's own estimate: the messages and the tools on offer.
+final class PromptGauge: @unchecked Sendable {
+    static let shared = PromptGauge()
+    private let lock = NSLock()
+    private var sizes: [Int] = []
+
+    func note(_ request: GenerationRequest) {
+        let messages = request.messages.reduce(0) { $0 + ContextBudget.estimateTokens($1) }
+        let tools = request.tools.reduce(0) { $0 + ($1.name.utf8.count + $1.description.utf8.count + $1.parameters.jsonString.utf8.count) / 4 + 8 }
+        lock.lock()
+        sizes.append(messages + tools)
+        lock.unlock()
+    }
+
+    /// The sizes noted since the last call.
+    func take() -> [Int] {
+        lock.lock()
+        defer { lock.unlock() }
+        let taken = sizes
+        sizes = []
+        return taken
+    }
+}
+
+/// Notes the size of every request on its way to the model.
+struct GaugedProvider: ModelProvider {
+    var inner: any ModelProvider
+
+    func generate(_ request: GenerationRequest) -> AsyncThrowingStream<ProviderEvent, Error> {
+        PromptGauge.shared.note(request)
+        return inner.generate(request)
+    }
+}
+
 /// The model under test: one run by MLX, or the system's own.
 /// HARNESS_RECORD_REQUESTS=<file> keeps a copy of every request it is sent.
 func modelProvider(_ contextTokens: Int) -> any ModelProvider {
     if useApple, #available(macOS 26.0, *) { return AppleModelProvider() }
-    let provider = MLXEngine.shared.provider(contextTokens: contextTokens)
+    let provider = GaugedProvider(inner: MLXEngine.shared.provider(contextTokens: contextTokens))
     if let path = ProcessInfo.processInfo.environment["HARNESS_RECORD_REQUESTS"] { return RecordingProvider(inner: provider, path: path) }
     return provider
 }
@@ -666,7 +700,8 @@ if probe {
 var preset = HarnessPreset.assistant
 preset.thinking = thinking
 if let temperature { preset.temperature = temperature }
-let contextTokens = modelContext
+// --context N runs the model with a context of N tokens, to see a chat that outgrows a small one.
+let contextTokens = option("--context").flatMap { Int($0) } ?? modelContext
 let connectorIndex = connectorSummaries.map { "- \($0.group): \($0.summary)" }.joined(separator: "\n")
 
 var agentTools: [any Tool]
@@ -809,6 +844,7 @@ if let suitePath {
     for (position, item) in cases.enumerated() where !done.contains(item.id) {
         print("\n--- [\(position + 1)/\(cases.count)] \(item.id)  \(item.turns.joined(separator: " | "))")
         _ = recorder.take()
+        _ = PromptGauge.shared.take()
         memory.setFacts([])
         GitHubState.shared.reset()
         await suiteWorkspace.reset()
@@ -853,8 +889,12 @@ if let suitePath {
         }
         let elapsed = Date().timeIntervalSince(start)
         let failure = problem ?? item.failure(calls: calls, answer: answer)
+        // What the agent is given to fit its prompts into: the same sum as where the agent is made.
+        let prompts = PromptGauge.shared.take()
+        let overBudget = prompts.filter { $0 > contextTokens * 3 / 4 }.count
         print("  answer: \(answer.replacingOccurrences(of: "\n", with: " ⏎ ").prefix(300))")
         print(String(format: "  %@  %.1fs  %d steps%@", failure == nil ? "PASS" : "FAIL", elapsed, steps, failure.map { "  (\($0))" } ?? ""))
+        if overBudget > 0 { print("  \(overBudget) of \(prompts.count) prompts over the budget; the largest about \(prompts.max() ?? 0) tokens") }
         tally[item.category, default: (0, 0)].total += 1
         if failure == nil { tally[item.category]!.passed += 1 } else { failed.append("\(item.id): \(failure!)") }
         seconds.append(elapsed)
@@ -865,6 +905,7 @@ if let suitePath {
                     "failure": .string(failure ?? ""), "seconds": .double((elapsed * 10).rounded() / 10), "steps": .int(steps),
                     "calls": .array(calls.flatMap { $0 }.map { .string($0.name) }), "answer": .string(String(answer.prefix(300))),
                     "model": .string(modelName), "thinking": .string(thinking.rawValue), "label": .string(runLabel),
+                    "context": .int(contextTokens), "largestPrompt": .int(prompts.max() ?? 0), "overBudget": .int(overBudget),
                 ], to: outPath)
         }
     }

@@ -36,6 +36,7 @@ $SPIKE LiquidAI/LFM3-1.7B-MLX-4bit --suite all --category linear,followup --out 
 | `--resume` | Skip cases the `--out` file already has for this model and label. |
 | `--label name` | Name the run, to tell two runs of one model apart. |
 | `--apple` | Use Apple's on-device model in place of an MLX one. |
+| `--context N` | Give the model a context of N tokens, not what a 6 GB phone would. A small one shows what a chat does when it outgrows it. |
 
 `python3 evals/report.py results.jsonl` prints the score by category. Given two result files, it puts them side by side and lists the cases that changed.
 
