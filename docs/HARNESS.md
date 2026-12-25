@@ -21,7 +21,12 @@ being built, and the two packages keep that name (`HarnessKit`, `HarnessMLX`).
   dropped. If the turn in progress alone is still too long, which is what a
   long chain of calls does, the results of its earlier steps are shortened to
   about 600 characters each, all at once, and those of the step just taken stay
-  whole. The calls themselves are kept, so the model sees what it has done.
+  whole. If that step alone brought back too much (asked to read six files, a
+  model asks for all six at once), its results share the room that is left and
+  each one cut says to ask for fewer at a time. A result that has been
+  shortened can be asked for again and comes back whole; one the model still
+  has whole is not given twice. The calls themselves are kept, so the model
+  sees what it has done.
   Only what the model is sent is shortened: the chat keeps every result. The
   system prompt and latest user turn always survive. After a reply, a chat
   that has grown past about 5,000 tokens has all but its last two exchanges

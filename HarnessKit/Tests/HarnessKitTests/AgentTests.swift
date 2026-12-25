@@ -559,6 +559,75 @@ extension Array where Element == AgentEvent {
         #expect(kept.count == 6 && kept.allSatisfy { $0.text.count > 5000 })
     }
 
+    @Test func resultsThatCameBackTogetherShareTheRoom() {
+        // Six files asked for in one step, and a short answer among them.
+        let calls = (0..<7).map { ToolCall(id: "\($0)", name: "read", arguments: ["page": .string("\($0)")]) }
+        var messages: [Message] = [.system("s"), .user("read them all"), .assistant("", toolCalls: calls)]
+        for (number, call) in calls.enumerated() {
+            messages.append(.tool(number == 3 ? "page 3 is empty" : "page \(number) " + String(repeating: "a", count: 5000), call: call))
+        }
+        let fitted = ContextBudget.fit(messages, budgetTokens: 3000)
+        #expect(tokens(fitted) <= 3000 + 60)
+        let results = fitted.filter { $0.role == .tool }
+        #expect(results.count == 7)
+        // The short one is whole, and the long ones are cut to the same length and say why.
+        #expect(results[3].text == "page 3 is empty")
+        let long = results.enumerated().filter { $0.offset != 3 }.map(\.element.text)
+        #expect(Set(long.map(\.count)).count == 1)
+        #expect(long.allSatisfy { $0.count > 1200 && $0.count < 2200 && $0.contains("Ask for fewer at a time") })
+        #expect(long[0].hasPrefix("page 0 ") && long[5].hasPrefix("page 6 "))
+    }
+
+    @Test func oneResultTooBigForTheRoomIsCutAndSaysSo() {
+        let call = ToolCall(id: "0", name: "read", arguments: [:])
+        let messages: [Message] = [
+            .system("s"), .user("read it"), .assistant("", toolCalls: [call]), .tool(String(repeating: "a", count: 6000), call: call),
+        ]
+        let fitted = ContextBudget.fit(messages, budgetTokens: 800)
+        #expect(tokens(fitted) <= 800 + 50)
+        #expect(fitted[3].text.contains("does not fit"))
+    }
+
+    @Test func aShortenedResultCanBeReadAgain() async throws {
+        struct PageTool: Tool {
+            var spec: ToolSpec { ToolSpec(name: "page", description: "Reads a page.", parameters: ["type": "object"]) }
+            func call(_ arguments: JSONValue) async -> ToolResult {
+                let number = arguments["number"]?.stringValue ?? "?"
+                return ToolResult("page \(number) " + String(repeating: "p", count: 5000))
+            }
+        }
+        // Three pages one after another, then the first one again.
+        let order = ["0", "1", "2", "0"]
+        let provider = ScriptedProvider { request in
+            let read = request.messages.filter { $0.role == .tool }.count
+            return read < order.count
+                ? .init(toolCalls: [ToolCall(id: "c\(read)", name: "page", arguments: ["number": .string(order[read])])])
+                : .init(text: "Done.")
+        }
+        let agent = Agent(provider: provider, tools: [PageTool()], contextBudgetTokens: 3200)
+        let events = try await collect(agent.run(messages: [.system("s"), .user("read them")]))
+        let results = events.compactMap { event -> Message? in if case .toolFinished(let message) = event { return message } else { return nil } }
+        #expect(results.count == 4)
+        // Page 0 had been shortened by then, so asking again shows it, and does not point back at the stub.
+        #expect(results[3].text.hasPrefix("page 0 ") && results[3].text.count > 5000)
+    }
+
+    @Test func aResultStillWholeIsNotGivenTwice() async throws {
+        struct PageTool: Tool {
+            var spec: ToolSpec { ToolSpec(name: "page", description: "Reads a page.", parameters: ["type": "object"]) }
+            func call(_ arguments: JSONValue) async -> ToolResult { ToolResult("page " + String(repeating: "p", count: 1000)) }
+        }
+        let provider = ScriptedProvider { request in
+            let read = request.messages.filter { $0.role == .tool }.count
+            return read < 2
+                ? .init(toolCalls: [ToolCall(id: "c\(read)", name: "page", arguments: ["again": .string("\(read)")])])
+                : .init(text: "Done.")
+        }
+        let events = try await collect(Agent(provider: provider, tools: [PageTool()]).run(messages: [.system("s"), .user("read")]))
+        let results = events.compactMap { event -> Message? in if case .toolFinished(let message) = event { return message } else { return nil } }
+        #expect(results.count == 2 && results[1].text.hasPrefix("This is the same result"))
+    }
+
     @Test func toolsOnOfferTakeRoomFromTheChat() {
         let spec = ToolSpec(name: "read", description: String(repeating: "d", count: 400), parameters: ["type": "object"])
         #expect(ContextBudget.estimateTokens([spec, spec]) > 200)

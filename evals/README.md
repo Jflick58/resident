@@ -1,6 +1,6 @@
 # Evals
 
-423 cases that put a model through Resident's harness on a Mac and check what it did. They exist to answer two questions with more than a handful of examples: how good is this model inside the harness, and did a change to the harness help or hurt.
+430 cases that put a model through Resident's harness on a Mac and check what it did. They exist to answer two questions with more than a handful of examples: how good is this model inside the harness, and did a change to the harness help or hurt.
 
 Everything outside the model is faked, so a run depends on the model and the harness and nothing else:
 
