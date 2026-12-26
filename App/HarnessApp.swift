@@ -81,6 +81,9 @@ struct RootView: View {
         .sheet(item: Binding(get: { app.skillProposal }, set: { if $0 == nil { app.answerProposal(nil) } })) { proposal in
             SkillProposalView(skill: proposal.skill)
         }
+        .sheet(item: Binding(get: { app.connectors.approval }, set: { if $0 == nil { app.connectors.answerApproval(.cancel) } })) { approval in
+            ApprovalView(question: approval.question)
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .chats:
@@ -125,11 +128,67 @@ struct RootView: View {
 
 #if DEBUG
     extension RootView {
+        /// A question shaped as a service sends one: a choice of fixed answers, as Google asks
+        /// before it invites people to an event, or a form of several fields.
+        fileprivate static func sampleQuestion(_ kind: String) -> MCPQuestion? {
+            let choice: JSONValue = [
+                "mode": "form",
+                "message": "**Architecture Review**  \nTue, Oct 20 · 10:00 - 10:30 AM · No calendar conflicts  \nYou, dana@example.com, sam@example.com  \n**Conferencing:** Google Meet",
+                "requestedSchema": [
+                    "type": "object", "required": ["approval_choice"],
+                    "properties": [
+                        "approval_choice": [
+                            "type": "string", "title": "Allow Resident to use create_event for these recipients?",
+                            "enum": ["ALLOW_ONCE", "ALLOW_AUDIENCE_ALWAYS", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+                            "enumNames": ["Allow once", "Always allow for these recipients", "Always allow this tool", "Don't allow"],
+                        ]
+                    ],
+                ],
+            ]
+            let form: JSONValue = [
+                "mode": "form", "message": "A table for **Friday at 7:30 PM** is free. A few details finish the booking.",
+                "requestedSchema": [
+                    "type": "object", "required": ["name", "guests"],
+                    "properties": [
+                        "name": ["type": "string", "title": "Name for the booking"],
+                        "guests": ["type": "integer", "title": "Guests", "minimum": 1, "maximum": 8, "default": 2],
+                        "seating": ["type": "string", "title": "Seating", "oneOf": [["const": "in", "title": "Inside"], ["const": "out", "title": "Terrace"]]],
+                        "updates": ["type": "boolean", "title": "Text me if the time changes", "default": true],
+                    ],
+                ],
+            ]
+            return kind == "form"
+                ? MCPQuestion(request: ["method": "elicitation/create", "params": form], server: "Tables", host: "mcp.tables.example", tool: "book_table")
+                : MCPQuestion(
+                    request: ["method": "elicitation/create", "params": choice], server: "Google Calendar", host: "calendarmcp.googleapis.com",
+                    tool: "create_event")
+        }
+
         /// Launch arguments for driving the app from the command line while developing:
-        /// `-openSheet models|chats|settings|presets|hub|presetEditor|connectors|addConnector|connectorDetail`, `-hubLink <link>`, `-addServer "Name|url|model"`, `-openLatestChat YES` (with `-openAtEnd YES`, at its last message), `-continueTurn YES`, `-addConnector <url>`, `-installRepo owner/name`, `-demoPrompt "text"` and `-demoHour <0-23>` (the hour an empty chat greets you for).
+        /// `-openSheet models|chats|settings|presets|hub|presetEditor|connectors|addConnector|connectorDetail`, `-hubLink <link>`, `-addServer "Name|url|model"`, `-openLatestChat YES` (with `-openAtEnd YES`, at its last message), `-continueTurn YES`, `-addConnector <url>`, `-installRepo owner/name`, `-demoPrompt "text"`, `-demoHour <0-23>` (the hour an empty chat greets you for) `-demoApproval choice|form` (a service's question, as a call that needs one would raise it) and `-answerApproval <n>` (its nth answer, given for you).
         fileprivate func applyLaunchArguments() {
             let defaults = UserDefaults.standard
             if let name = defaults.string(forKey: "openSheet") { sheet = Sheet(rawValue: name) }
+            if let kind = defaults.string(forKey: "demoApproval"), let question = Self.sampleQuestion(kind) {
+                Task { _ = await app.connectors.ask(question) }
+            }
+            // -answerApproval <n>: a few seconds after a service's question appears, gives its nth answer
+            // (0 puts it away), so a call that asks first can be driven to its end without a tap.
+            if defaults.object(forKey: "answerApproval") != nil {
+                let pick = defaults.integer(forKey: "answerApproval")
+                Task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(1))
+                        guard let question = app.connectors.approval?.question else { continue }
+                        try? await Task.sleep(for: .seconds(4))
+                        if let choice = question.soleChoice, choice.options.indices.contains(pick - 1) {
+                            app.connectors.answerApproval(.accept([choice.field.key: .string(choice.options[pick - 1].value)]))
+                        } else {
+                            app.connectors.answerApproval(.cancel)
+                        }
+                    }
+                }
+            }
             // -addServer "Name|http://host:port/v1|model[|apiKey]"
             if let server = defaults.string(forKey: "addServer") {
                 let parts = server.components(separatedBy: "|")
