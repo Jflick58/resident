@@ -109,6 +109,8 @@ public struct Agent: Sendable {
         let usageNotes = shelf.usageNotes
         var seenCalls: [String: Int] = [:]
         var seenResults: Set<String> = []
+        // By the id of a call: what it is counted under above, so a result that is later shortened can be asked for again.
+        var madeBy: [String: (key: String, fingerprint: String)] = [:]
         // Long plain text is read a part at a time: how many parts of each result the model has had,
         // and the calls that show the next part when made again, which are not refused as repeats.
         var partsRead: [String: Int] = [:]
@@ -129,7 +131,20 @@ public struct Agent: Sendable {
             try Task.checkCancellation()
             let outOfTime = step > 1 && deadline.map { Date() >= $0 } ?? false
             let isLastStep = step >= stepLimit || outOfTime || answerWithoutTools
-            var stepMessages = ContextBudget.fit(Self.wireTranscript(transcript), budgetTokens: contextBudgetTokens)
+            // The tools on offer are read by the model with every step, so they take room the chat cannot have.
+            let declaredNow = answerWithoutTools ? [] : alwaysDeclared + shelf.loadedSpecs
+            let room = max(ContextBudget.leastRoom, contextBudgetTokens - ContextBudget.estimateTokens(declaredNow))
+            let whole = Self.wireTranscript(transcript)
+            var stepMessages = ContextBudget.fit(whole, budgetTokens: room)
+            // A result the model no longer has whole is one it may ask for again. Without this the
+            // repeat is answered "the same result as an earlier call, use that one", and the earlier
+            // one is the stub it was trying to get past.
+            let sent = Dictionary(stepMessages.compactMap { message in message.toolCallID.map { ($0, message.text) } }) { first, _ in first }
+            for message in whole where message.role == .tool {
+                guard let id = message.toolCallID, let made = madeBy[id], sent[id] != message.text else { continue }
+                seenResults.remove(made.fingerprint)
+                seenCalls[made.key] = 0
+            }
             if let usageNotes, stepMessages.first?.role == .system { stepMessages[0].text += "\n\n" + usageNotes }
             // Stopped by the count of steps while it was still at work, and not by the clock.
             let cutShort = isLastStep && !outOfTime && stepMessages.last?.role == .tool
@@ -146,7 +161,7 @@ public struct Agent: Sendable {
             // only if the model, told it has no calls left, makes one anyway.
             var generation = GenerationRequest(
                 messages: stepMessages,
-                tools: answerWithoutTools ? [] : alwaysDeclared + shelf.loadedSpecs,
+                tools: declaredNow,
                 callableTools: answerWithoutTools ? [] : ownSpecs + shelf.loadedSpecs,
                 options: stepOptions)
             generation.plainInstructions = plainInstructions
@@ -295,6 +310,7 @@ public struct Agent: Sendable {
                         + "Use the earlier result, or change a different argument."
                 } else {
                     seenResults.insert(fingerprint)
+                    madeBy[call.id] = (key, fingerprint)
                 }
                 // A skill's instructions bring in the connector tools they name. Nothing else a tool
                 // returns does: a file or a page that happens to hold a tool's name is something to read,
@@ -405,10 +421,24 @@ public enum ContextBudget {
         return total
     }
 
+    /// What the definitions of the tools on offer cost: the model reads them with every step.
+    public static func estimateTokens(_ tools: [ToolSpec]) -> Int {
+        tools.reduce(0) { $0 + estimateTokens($1.name) + estimateTokens($1.description) + estimateTokens($1.parameters.jsonString) + 8 }
+    }
+
+    /// The least room a chat is given, however many tools are on offer.
+    public static let leastRoom = 1024
+
+    /// Sizes, in characters, that the results of the turn in progress are made when it no longer fits, tried in turn.
+    static let earlierResultCharacters = [600, 200]
+
     /// Returns a transcript that fits the budget. Old tool results are shortened
     /// first because they are the bulkiest and least useful once answered; whole
-    /// old turns are dropped only if that is not enough. The system prompt and
-    /// the latest user turn always survive.
+    /// old turns are dropped only if that is not enough. Last, the turn in
+    /// progress gives up room: the results of its earlier steps are shortened,
+    /// and those of its latest step are kept whole unless they alone are too
+    /// much, when they share the room there is. The system prompt and the
+    /// latest user turn always survive.
     public static func fit(_ messages: [Message], budgetTokens: Int) -> [Message] {
         func total(_ list: [Message]) -> Int { list.reduce(0) { $0 + estimateTokens($1) } }
         guard total(messages) > budgetTokens else { return messages }
@@ -436,6 +466,57 @@ public enum ContextBudget {
             let newLastUser = result.lastIndex { $0.role == .user } ?? 0
             if firstKept >= newLastUser { break }
         }
+        if total(result) <= budgetTokens { return result }
+
+        // Only the turn in progress is left, and a long chain of calls has filled it. The results
+        // of the step just taken are what the model is about to read, so they stay whole. Those
+        // before it have been read and acted on: they are shortened, all of them at once, so the
+        // start of the prompt changes once and not again at every step that follows.
+        let turnStart = result.lastIndex { $0.role == .user } ?? 0
+        let latestStep = result.lastIndex { $0.role == .assistant } ?? result.endIndex
+        for limit in earlierResultCharacters {
+            for index in result.indices
+            where index > turnStart && index < latestStep && result[index].role == .tool && result[index].text.count > limit + 80 {
+                let text = result[index].text
+                result[index].text =
+                    ResultFit.isStructured(text)
+                    ? ResultFit.fit(text, limit: limit)
+                    : String(text.prefix(limit)) + "\n[Earlier result shortened to make room for later steps.]"
+            }
+            if total(result) <= budgetTokens { return result }
+        }
+
+        // The step just taken brought back more than there is room for by itself: a model asked to
+        // read six files asks for all six at once. They share what room is left, a short result
+        // keeping all of its own and the long ones dividing the rest, and each one cut says why,
+        // so the model reads fewer at a time and not the same six again.
+        let latest = result.indices.filter { $0 > latestStep && $0 > turnStart && result[$0].role == .tool }
+        guard !latest.isEmpty else { return result }
+        var room = max(0, budgetTokens - total(result) + latest.reduce(0) { $0 + estimateTokens(result[$1].text) }) * 4
+        var waiting = latest.count
+        var limit = Int.max
+        for index in latest.sorted(by: { result[$0].text.count < result[$1].text.count }) {
+            let share = max(leastResultCharacters, room / waiting)
+            if result[index].text.count <= share {
+                room -= result[index].text.count
+            } else {
+                limit = min(limit, share)
+                room -= share
+            }
+            waiting -= 1
+        }
+        let note =
+            latest.count > 1
+            ? "\n[Cut short: these \(latest.count) results came back together and do not all fit. Ask for fewer at a time to see each in full.]"
+            : "\n[Cut short: this result does not fit in the room that is left.]"
+        for index in latest where result[index].text.count > limit {
+            let text = result[index].text
+            let kept = max(leastResultCharacters, limit - note.count)
+            result[index].text = (ResultFit.isStructured(text) ? ResultFit.fit(text, limit: kept) : String(text.prefix(kept))) + note
+        }
         return result
     }
+
+    /// The least a result is cut to, in characters, however little room there is.
+    static let leastResultCharacters = 200
 }

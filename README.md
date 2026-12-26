@@ -124,7 +124,7 @@ Claims about harnesses are cheap, so these are the numbers behind ours. Each is 
 | Speed on an iPhone Duo, LFM3 1.7B, app on screen | About 65 tokens a second with the 6-bit build the app offers there, 76 to 95 with the 4-bit |
 | LFM3 1.7B's builds against the weights as trained, on 42 prompts from the suite | The 4-bit build picks the same next token **89.5%** of the time, 5-bit 93.8%, 6-bit **97.3%**, 8-bit 98.6%. The app offers the 6-bit where it fits with a full-length chat and the 4-bit elsewhere |
 
-`harness-spike` in `HarnessMLX` reruns these on your own Mac, and `spike-results/` holds the raw results. [`evals/README.md`](evals/README.md) covers the suite of 423 cases and the comparison of builds.
+`harness-spike` in `HarnessMLX` reruns these on your own Mac, and `spike-results/` holds the raw results. [`evals/README.md`](evals/README.md) covers the suite of 430 cases and the comparison of builds.
 
 ## 🛠 Building and testing
 

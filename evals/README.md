@@ -1,6 +1,6 @@
 # Evals
 
-423 cases that put a model through Resident's harness on a Mac and check what it did. They exist to answer two questions with more than a handful of examples: how good is this model inside the harness, and did a change to the harness help or hurt.
+430 cases that put a model through Resident's harness on a Mac and check what it did. They exist to answer two questions with more than a handful of examples: how good is this model inside the harness, and did a change to the harness help or hurt.
 
 Everything outside the model is faked, so a run depends on the model and the harness and nothing else:
 
@@ -36,6 +36,7 @@ $SPIKE LiquidAI/LFM3-1.7B-MLX-4bit --suite all --category linear,followup --out 
 | `--resume` | Skip cases the `--out` file already has for this model and label. |
 | `--label name` | Name the run, to tell two runs of one model apart. |
 | `--apple` | Use Apple's on-device model in place of an MLX one. |
+| `--context N` | Give the model a context of N tokens, not what a 6 GB phone would. A small one shows what a chat does when it outgrows it. |
 
 `python3 evals/report.py results.jsonl` prints the score by category. Given two result files, it puts them side by side and lists the cases that changed.
 
